@@ -166,59 +166,71 @@ static const char *condition(int c)
         return "雷雨";
     return "未知";
 }
-// The three phases share one amplitude envelope and rotate 120 degrees apart.
+#include "intro_type.h"
+
+// Keep fractional wave heights until the final RGB565 blend. Each column
+// distributes its coverage over adjacent rows instead of stamping a brush.
 void power_intro(uint16_t *buffer, unsigned index, int y, int rows)
 {
     frame = buffer;
     view_y = y;
     view_h = rows;
-    clip_right = LCD_WIDTH;
-    static const unsigned ink[] = {0xffd33b, 0x32f594, 0xff524d};
-    static int wave[3][LCD_WIDTH];
+    stride = clip_right = LCD_WIDTH;
+    const uint16_t navy = color(0x050d1b);
+    for (int n = 0; n < rows * LCD_WIDTH; ++n)
+        buffer[n] = navy;
+
+    const int left = (LCD_WIDTH - MARK_WIDTH) / 2;
+    for (int row = y; row < y + rows; ++row) {
+        int r = row - 23;
+        if (r < 0 || r >= MARK_HEIGHT)
+            continue;
+        for (unsigned j = mark_row[r]; j < mark_row[r + 1]; j += 2) {
+            int x = mark_spans[j] >> 7;
+            int count = 1 + (mark_spans[j] & 127);
+            unsigned ink = x < 42 || x >= MARK_SPLIT ? 0x63e4d5 : 0xf2f7ff;
+            for (int k = 0; k < count; ++k)
+                alpha(left + x + k, row, ink, mark_spans[j + 1]);
+        }
+    }
+    if (y + rows <= 76 || y > 124)
+        return;
+
+    // Champagne, sea glass and coral, 120 degrees apart. Fade both ends
+    // continuously. Compute just two trig functions per frame on the C3.
+    static const unsigned inks[] = {0xffcf80, 0x68dfbd, 0xfa8891};
+    static int16_t height[3][LCD_WIDTH];
     static int last = -1;
     if (last != (int)index) {
-        for (int i = 0; i < 3; ++i)
-            for (int x = 0; x < LCD_WIDTH; ++x) {
-                float phase = x * .035f - index * .43f + i * 2.094395f;
-                int amp = 47 - abs(x - 214) / 7;
-                wave[i][x] = 71 + (int)(amp * sinf(phase));
-            }
-        last = index;
+        float phase = -(float)index * .168f;
+        float u = sinf(phase), v = cosf(phase);
+        for (int x = 0; x < LCD_WIDTH; x++) {
+            float q = (2.f*x - (LCD_WIDTH - 1)) / (LCD_WIDTH - 1);
+            float amp = 20.f * (1.f - q*q) * 256.f;
+            height[0][x] = (int16_t)(amp * u);
+            height[1][x] = (int16_t)(amp * (-.5f*u + .8660254f*v));
+            height[2][x] = -height[0][x] - height[1][x];
+            float next = .99942206f*u + .03399345f*v;
+            v = .99942206f*v - .03399345f*u;
+            u = next;
+        }
+        last = (int)index;
     }
-    for (int r = y; r < y + rows; ++r)
-        for (int x = 0; x < LCD_WIDTH; ++x)
-            pixel(x, r, (x % 18 == 16 && r % 18 == 17) ? 0x263e59 : 0x040c19);
-    for (int i = 0; i < 3; ++i)
-        for (int x = 0; x < LCD_WIDTH; ++x) {
-            int mid = wave[i][x];
-            if (mid < y - 7 || mid >= y + rows + 7)
+    for (int x = 0; x < LCD_WIDTH; ++x) {
+        int edge = x < LCD_WIDTH/2 ? x : LCD_WIDTH-1-x;
+        int opacity = edge >= 52 ? 15 : edge * 15 / 52;
+        for (int i = 0; i < 3; ++i) {
+            int mid = 100 * 256 + height[i][x];
+            int base = mid >> 8;
+            if (base < y - 2 || base >= y + rows + 1)
                 continue;
-            for (int j = -6; j <= 6; ++j)
-                alpha(x, mid + j, ink[i], abs(j) <= 1 ? 15 : 7 - abs(j));
-            int head = (index * 24 + i * 127) % LCD_WIDTH;
-            if (abs(head - x) < 4)
-                rectangle(x, mid - 2, 1, 5, WHITE);
-        }
-    // Central badge with a split lightning mark.
-    for (int r = y; r < y + rows; ++r) {
-        int dy = r - 71;
-        for (int dx = -46; dx <= 46; ++dx) {
-            int d = dx * dx + dy * dy;
-            if (d < 43 * 43)
-                pixel(214 + dx, r, d < 40 * 40 ? 0x071322 : ink[(index / 4 + (dx > 0) + (dy > 0)) % 3]);
-            int t = r - 43;
-            if (t >= 0 && t < 56) {
-                int left = t < 31 ? 5 - t * 3 / 4 : -2 - (t - 31) / 4;
-                int right = t < 24 ? 14 - t / 2 : 18 - (t - 24) * 5 / 6;
-                if (dx >= left && dx <= right)
-                    pixel(214 + dx, r, t < 25 ? 0xffea78 : 0xffbc29);
+            for (int row = base - 1; row <= base + 2; ++row) {
+                int weight = 310 - abs(row * 256 - mid);
+                if (weight > 0)
+                    alpha(x, row, inks[i], (opacity * (weight > 256 ? 256 : weight) + 128) >> 8);
             }
         }
     }
-    text(12, 8, "POWER HUB", FONT_BODY, WHITE);
-    text(370, 9, "3 PHASE", FONT_SMALL, MUTED);
-    for (unsigned i = 0; i < 20; ++i)
-        rectangle(124 + i * 9, 130, 7, 3, i <= index ? ink[i / 7] : 0x203244);
 }
 
 static unsigned motion;
