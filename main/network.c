@@ -10,6 +10,8 @@
 #include "esp_netif.h"
 #include "esp_netif_sntp.h"
 #include "esp_event.h"
+#include "esp_timer.h"
+#include <stdatomic.h>
 #include "esp_log.h"
 #include "esp_system.h"
 #include "esp_mac.h"
@@ -59,10 +61,29 @@ static uint32_t wifi_disconnects;
 static int wifi_last_reason;
 static bool scan_busy;
 static bool scan_for_reconnect;
-static int wifi_epoch;
+static atomic_int wifi_epoch;
+static int retry_epoch;
 static int scan_epoch;
 static char avoid[33];
-static TickType_t next_retry;
+ESP_EVENT_DEFINE_BASE(HS_RETRY);
+static int64_t retry_at, quiet_until;
+static unsigned retry_step;
+static atomic_uint ap_clients, ap_disconnects, ap_last_reason;
+
+// Keep retry decisions on the Wi-Fi event loop, never on the timer task.
+static void retry_tick(void *arg)
+{
+    esp_event_post(HS_RETRY, 0, NULL, 0, 0);
+}
+
+static void schedule_retry(void)
+{
+    retry_epoch = wifi_epoch;
+    unsigned seconds = ap_clients ? 60 : (5U << retry_step);
+    if (retry_step < 3)
+        retry_step++;
+    retry_at = esp_timer_get_time() + seconds * 1000000LL;
+}
 static const wifi_scan_config_t scan_cfg = {
     .show_hidden = false,
     .scan_type = WIFI_SCAN_TYPE_ACTIVE,
@@ -213,10 +234,10 @@ static void start_reconnect_scan(void)
 {
     xSemaphoreTake(wifi_lock, portMAX_DELAY);
     if (scan_busy || slot_count <= 1) {
-        bool single = slot_count <= 1;
+        bool busy = scan_busy;
         xSemaphoreGive(wifi_lock);
-        if (single)
-            esp_wifi_connect();
+        if (busy || esp_wifi_connect() != ESP_OK)
+            schedule_retry();
         return;
     }
     scan_for_reconnect = true;
@@ -228,13 +249,38 @@ static void start_reconnect_scan(void)
         scan_busy = false;
         scan_for_reconnect = false;
         xSemaphoreGive(wifi_lock);
-        esp_wifi_connect();
+        if (esp_wifi_connect() != ESP_OK)
+            schedule_retry();
     }
 }
 static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     (void)arg;
-    if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) {
+    if (base == HS_RETRY) {
+        int64_t now = esp_timer_get_time();
+        if (retry_epoch != wifi_epoch)
+            retry_at = 0;
+        if (configured && retry_at && now >= retry_at && now >= quiet_until) {
+            retry_at = 0;
+            start_reconnect_scan();
+        }
+    } else if (base == WIFI_EVENT && id == WIFI_EVENT_AP_STACONNECTED) {
+        // Both interfaces share a radio. Give local setup priority over roaming.
+        ap_clients++;
+        quiet_until = esp_timer_get_time() + 120000000LL;
+    } else if (base == WIFI_EVENT && id == WIFI_EVENT_AP_STADISCONNECTED) {
+        if (ap_clients)
+            ap_clients--;
+        ap_disconnects++;
+        ap_last_reason = ((wifi_event_ap_stadisconnected_t *)data)->reason;
+        if (!ap_clients) {
+            quiet_until = 0;
+            if (retry_at) {
+                retry_step = 0;
+                schedule_retry();
+            }
+        }
+    } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) {
         if (configured)
             start_reconnect_scan();
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_SCAN_DONE) {
@@ -245,7 +291,7 @@ static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         station_snapshot(&snap);
         xSemaphoreTake(wifi_lock, portMAX_DELAY);
         cache_scan(recs, n);
-        bool reconnect = scan_epoch == wifi_epoch && (scan_for_reconnect || !snap.wifi_connected);
+        bool reconnect = scan_epoch == wifi_epoch && scan_for_reconnect && !snap.wifi_connected;
         int slot = reconnect ? best_slot() : -1;
         wifi_slot_t chosen = {0};
         if (slot >= 0)
@@ -255,10 +301,9 @@ static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         xSemaphoreGive(wifi_lock);
         xSemaphoreGive(scan_sem);
         if (reconnect) {
-            if (slot >= 0)
-                apply_slot(&chosen);
-            else
-                esp_wifi_connect();
+            if (esp_timer_get_time() < quiet_until ||
+                (slot >= 0 ? apply_slot(&chosen) : esp_wifi_connect()) != ESP_OK)
+                schedule_retry();
         }
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
         station_network_state(false, NULL);
@@ -281,15 +326,12 @@ static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
                     xSemaphoreGive(wifi_lock);
                 }
             }
-            if (xTaskGetTickCount() < next_retry)
-                esp_wifi_connect();
-            else {
-                next_retry = xTaskGetTickCount() + pdMS_TO_TICKS(6000);
-                start_reconnect_scan();
-            }
+            schedule_retry();
         }
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
         ip_event_got_ip_t *event = data;
+        retry_at = 0;
+        retry_step = 0;
         char ip[16];
         snprintf(ip, sizeof(ip), IPSTR, IP2STR(&event->ip_info.ip));
         station_network_state(true, ip);
@@ -619,6 +661,10 @@ static __attribute__((noinline)) bool write_base(status_stream_t *out)
         return false;
     if (ap && !status_text(out, "apSsid", (const char *)ap_now.ap.ssid))
         return false;
+    if (!status_number(out, "apClients", ap_clients) ||
+        !status_number(out, "apDisconnects", ap_disconnects) ||
+        !status_number(out, "apLastReason", ap_last_reason))
+        return false;
     if (online && (!status_number(out, "wifiChannel", current.primary) ||
                    !status_number(out, "wifiRssi", current.rssi) ||
                    !status_number(out, "wifiSignal", station_signal_percent(current.rssi))))
@@ -904,7 +950,16 @@ esp_err_t station_start_network(void)
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
     esp_netif_create_default_wifi_sta();
-    esp_netif_create_default_wifi_ap();
+    esp_netif_t *local_ap = esp_netif_create_default_wifi_ap();
+    // This local subnet has no upstream forwarding.
+    uint8_t disabled = 0;
+    ESP_ERROR_CHECK_WITHOUT_ABORT(esp_netif_dhcps_option(local_ap, ESP_NETIF_OP_SET,
+        ESP_NETIF_ROUTER_SOLICITATION_ADDRESS, &disabled, sizeof(disabled)));
+    const esp_timer_create_args_t args = {.callback = retry_tick, .name = "wifi_retry"};
+    esp_timer_handle_t timer;
+    ESP_ERROR_CHECK(esp_timer_create(&args, &timer));
+    ESP_ERROR_CHECK(esp_event_handler_register(HS_RETRY, 0, wifi_event, NULL));
+    ESP_ERROR_CHECK(esp_timer_start_periodic(timer, 1000000));
     ESP_ERROR_CHECK(esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, wifi_event, NULL));
     ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, wifi_event, NULL));
     wifi_init_config_t init = WIFI_INIT_CONFIG_DEFAULT();
