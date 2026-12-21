@@ -4,7 +4,7 @@ import sys
 from PIL import Image, ImageDraw, ImageFont
 
 scale = 4
-font = ImageFont.truetype(sys.argv[1], 40 * scale)
+font = ImageFont.truetype(sys.argv[1], 34 * scale)
 font.set_variation_by_axes([850])
 mask = Image.new('L', (320 * scale, 48 * scale))
 pen = ImageDraw.Draw(mask)
@@ -17,7 +17,7 @@ x = 46 * scale
 for char in "POWERHUB":
     if char == 'H':
         split = x // scale
-    pen.text((x, 39 * scale), char, font=font, fill=255, anchor="ls")
+    pen.text((x, 37 * scale), char, font=font, fill=255, anchor="ls")
     x += round(font.getlength(char)) + 2 * scale
 assert x <= mask.width
 mask = mask.resize((320, 48), Image.Resampling.BOX)

@@ -4,7 +4,7 @@
 
 ![设备界面](docs/images/screen.png)
 
-当前版本为 `1.1.7-charge.50`，使用 ESP-IDF 5.5、4 MB Flash 和 428 × 142 横屏。启动时保持背光关闭，首帧完整写入后再开启面板和背光。
+当前版本为 `1.1.7-charge.51`，使用 ESP-IDF 5.5、4 MB Flash 和 428 × 142 横屏。启动时保持背光关闭，首帧完整写入后再开启面板和背光。
 
 ### 精简版
 
@@ -123,7 +123,7 @@ python tools/generate_font.py NotoSansSC.ttf
 
 ## 预编译固件
 
-charge.50 的应用在构建目录 `build/holo_weather_station.bin`。升级前核对应用版本和板型，以下旧版预编译包未随本次应用更新。
+charge.51 的应用在构建目录 `build/holo_weather_station.bin`。升级前核对应用版本和板型，以下旧版预编译包未随本次应用更新。
 
 [`firmware`](firmware) 包含应用、引导程序、分区表、OTA 初始化数据、合并镜像和 SHA256 校验表。
 
