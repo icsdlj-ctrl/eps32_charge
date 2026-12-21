@@ -5,6 +5,5 @@ idf_component_register(
              esp_driver_i2c esp_lcd nvs_flash esp_wifi esp_netif esp_event
              esp_timer esp_http_server esp_https_ota app_update json bt spiffs
              esp_partition mbedtls lwip esp_driver_usb_serial_jtag
-    EMBED_FILES "boot.mjpg"
     EMBED_TXTFILES "web.html"
 )

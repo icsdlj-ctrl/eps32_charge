@@ -3,7 +3,7 @@ from PIL import Image,ImageFont,ImageDraw
 import re,sys
 project=Path(__file__).resolve().parent.parent
 source=''.join((project/'main'/name).read_text(encoding='utf8') for name in ('ui.c','charge_log.c'))
-chars=set(chr(i) for i in range(32,127))|set(chr(i) for i in range(160,256))|set(c for c in source if ord(c)>127)|set('℃周一二三四五六日容量电量充电晴间多云阴雾毛毛雨冻雪阵雷未知缓存联网校时')
+chars=set(chr(i) for i in range(32,127))|set(chr(i) for i in range(160,256))|set(c for c in source if ord(c)>127)|set('珠海广州深圳北京上海天津重庆成都武汉杭州南京西安东莞佛山中山江门阳江湛江汕头汕尾惠州茂名梅州揭阳潮州韶关肇庆河源清远云浮香港澳门特别行政区市县台湾高雄台北海南南宁长沙福厦昆明合肥兰西宁乌鲁木齐济郑哈尔滨大连沈阳石家庄长春太原贵阳呼和浩特银川拉萨岛苏州无锡宁波青大风气温骤升降明天雷雨强冻雪显℃周一二三四五六日容量电量充电晴间多云阴雾毛毛雨冻雪阵雷未知缓存联网校时')
 font_path=sys.argv[1]
 styles=[('SMALL',10,500,9,12,chars),('BODY',12,500,11,15,chars),
         ('VALUE',20,550,19,25,set('0123456789.-')),

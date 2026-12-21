@@ -87,8 +87,9 @@ static void schedule_retry(void)
 static const wifi_scan_config_t scan_cfg = {
     .show_hidden = false,
     .scan_type = WIFI_SCAN_TYPE_ACTIVE,
-    .scan_time.active.min = 80,
-    .scan_time.active.max = 150,
+    .scan_time.active.min = 25,
+    .scan_time.active.max = 65,
+    .home_chan_dwell_time = 100,
 };
 static esp_err_t json_response(httpd_req_t *req, const char *body)
 {
@@ -604,6 +605,14 @@ static bool write_weather(status_stream_t *out, const hs_weather_snapshot_t *w)
         !status_number(out, "latitude", w->config.latitude_e6 / 1000000.0) ||
         !status_number(out, "longitude", w->config.longitude_e6 / 1000000.0))
         return false;
+    if (!status_text(out, "notice", hs_weather_notice(w)) ||
+        !status_bool(out, "usgsOnline", w->quake_online) ||
+        !status_number(out, "usgsChecked", w->quake_checked) ||
+        !status_number(out, "quakeTime", w->quake.epoch) ||
+        !status_number(out, "quakeMagnitude", w->quake.magnitude) ||
+        !status_number(out, "quakeKm", w->quake.km) ||
+        !status_bool(out, "quakeNearby", w->quake.nearby))
+        return false;
     if (w->last_error != ESP_OK && !status_text(out, "error", esp_err_to_name(w->last_error)))
         return false;
     if (!status_bool(out, "locationCached", w->location_cached) ||
@@ -974,7 +983,7 @@ esp_err_t station_start_network(void)
     ap.ap.ssid_len = strlen((char *)ap.ap.ssid);
     ap.ap.channel = 1;
     ap.ap.authmode = WIFI_AUTH_WPA2_PSK;
-    ap.ap.max_connection = 2;
+    ap.ap.max_connection = 4;
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, &ap));
     wifi_config_t sta = {0};
     configured = load_wifi(&sta);
@@ -988,12 +997,23 @@ esp_err_t station_start_network(void)
     ESP_ERROR_CHECK_WITHOUT_ABORT(esp_wifi_set_bandwidth(WIFI_IF_STA, WIFI_BW_HT20));
     ESP_ERROR_CHECK_WITHOUT_ABORT(esp_wifi_set_bandwidth(WIFI_IF_AP, WIFI_BW_HT20));
     ESP_ERROR_CHECK(esp_wifi_start());
+    // Allow a sleeping phone to resume. Keep off-channel probes shorter than one beacon.
+    ESP_ERROR_CHECK_WITHOUT_ABORT(esp_wifi_set_inactive_time(WIFI_IF_AP, 900));
+    wifi_scan_default_params_t params = WIFI_SCAN_PARAMS_DEFAULT_CONFIG();
+    params.scan_time.active.max = 65;
+    params.home_chan_dwell_time = 100;
+    ESP_ERROR_CHECK_WITHOUT_ABORT(esp_wifi_set_scan_parameters(&params));
     ESP_ERROR_CHECK_WITHOUT_ABORT(esp_wifi_set_ps(WIFI_PS_NONE));
     esp_sntp_config_t sntp = ESP_NETIF_SNTP_DEFAULT_CONFIG_MULTIPLE(
         3, ESP_SNTP_SERVER_LIST("ntp.aliyun.com", "time.cloudflare.com", "pool.ntp.org"));
     ESP_ERROR_CHECK(esp_netif_sntp_init(&sntp));
     httpd_config_t server = HTTPD_DEFAULT_CONFIG();
     server.stack_size = 8192;
+    server.send_wait_timeout = 3;
+    server.keep_alive_enable = true;
+    server.keep_alive_idle = 15;
+    server.keep_alive_interval = 5;
+    server.keep_alive_count = 3;
     server.max_uri_handlers = 12;
     // 慢连接的 TCP 发送队列会挤占天气 TLS 和采样任务的内存，保留网页和维护并发。
     server.max_open_sockets = 3;

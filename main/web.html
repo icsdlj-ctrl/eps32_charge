@@ -92,6 +92,7 @@ canvas{display:block;width:100%;background:#020b16;border:1px solid #45545f;bord
   <div class="card">
     <h2>本地天气</h2>
     <div id="weather">等待网络和校时</div>
+    <div id="weatherEvents" role="status" style="margin-top:10px;color:#ffc56b"></div>
     <div id="days" class="days"></div>
     <p class="muted">天气数据：中国天气网</p>
     <button onclick="window.command({refreshWeather:true})">更新天气</button>
@@ -452,6 +453,8 @@ async function poll(){
   for(const name of names){const p=j[name]||{},el=$('port_'+name),ok=!!p.valid;if(ok){total+=p.P;active++}const cap=ok&&p.L>=0&&p.V>1?p.V*p.L:-1;el.children[2].innerHTML=(ok?(cap>=0?p.P.toFixed(1)+' / '+cap.toFixed(1):p.P.toFixed(1)):'--')+' <small>W</small>';el.children[3].textContent=ok?p.V.toFixed(2)+' V · '+p.I.toFixed(2)+(p.L>=0?' / '+Number(p.L).toFixed(2):'')+' A':(p.S||'未检测');el.children[4].textContent=(p.S?p.S+' · ':'')+clock(p.T);el.children[5].textContent=ok?((p.mAh||0).toFixed(0)+' mAh · '+(p.Wh||0).toFixed(2)+' Wh'):'累计电量 --'}
   $('total').textContent=active?total.toFixed(1):'--';$('active').textContent=active;
   const w=j.weather;$('days').replaceChildren();
+  const q=w?.quakeTime ? (w.quakeNearby?'周边':'全球')+'地震 M'+w.quakeMagnitude.toFixed(1)+' · 距天气位置约 '+w.quakeKm+' km · '+new Date(w.quakeTime*1000).toLocaleString()+(w.usgsOnline?'':'（缓存）') : w?.usgsOnline?'近 24 小时未取得 M4.5+ 记录':'地震数据暂不可用';
+  $('weatherEvents').textContent=(w?.notice?'天气提示 · '+w.notice+' ｜ ':'')+'USGS · '+q+'。仅供参考，请以官方预警为准。';
   if(w?.valid){$('weather').textContent=(w.city||'本地')+' · '+w.temperature.toFixed(1)+'℃ · '+w.condition+(w.stale?'（缓存）':'')+' · 湿度 '+(w.humidity<0?'--':w.humidity+'%')+' · 风 '+w.wind.toFixed(0)+' km/h';w.days.forEach((d,i)=>{const el=document.createElement('div');el.className='day';el.textContent=['今天','明天','后天'][i]+' '+d.min.toFixed(0)+'～'+d.max.toFixed(0)+'℃ · 降雨 '+(d.rain<0?'--':d.rain+'%');$('days').append(el)})}
   else $('weather').textContent=w?.state===6?'正在根据公网 IP 定位':w?.state===2?'等待网络校时':'等待天气数据';
   if(w&&!initialized){locMode.value=w.autoLocation?'auto':'custom';if(w.city&&w.city!=='IP定位')locCity.value=w.city;if(w.timezone)locZone.value=w.timezone;if(w.latitude||w.longitude){locLat.value=w.latitude;locLon.value=w.longitude}}
@@ -485,7 +488,10 @@ function pushCurve(j){
   });
   ctx.fillStyle='#8da1b8';ctx.font='12px sans-serif';ctx.fillText(max.toFixed(0)+' W',12,16);
 }
-async function loadScreen(){try{const r=await fetch('/api/frame',{cache:'no-store'});if(!r.ok)return;const b=new Uint8Array(await r.arrayBuffer());if(b.length!==428*142*2)return;const ctx=$('screen').getContext('2d'),im=ctx.createImageData(428,142);for(let i=0;i<428*142;i++){const v=(b[i*2]<<8)|b[i*2+1];im.data[i*4]=Math.round(((v>>11)&31)*255/31);im.data[i*4+1]=Math.round(((v>>5)&63)*255/63);im.data[i*4+2]=Math.round((v&31)*255/31);im.data[i*4+3]=255}ctx.putImageData(im,0,0)}catch(e){}}
+let readingFrame=false;
+async function loadScreen(){if(readingFrame)return;readingFrame=true;
+const c=new AbortController(),timer=setTimeout(()=>c.abort(),7000);
+try{const r=await fetch('/api/frame',{cache:'no-store',signal:c.signal});if(!r.ok)return;const b=new Uint8Array(await r.arrayBuffer());if(b.length!==428*142*2)return;const ctx=$('screen').getContext('2d'),im=ctx.createImageData(428,142);for(let i=0;i<428*142;i++){const v=(b[i*2]<<8)|b[i*2+1];im.data[i*4]=Math.round(((v>>11)&31)*255/31);im.data[i*4+1]=Math.round(((v>>5)&63)*255/63);im.data[i*4+2]=Math.round((v&31)*255/31);im.data[i*4+3]=255}ctx.putImageData(im,0,0)}catch(e){}finally{clearTimeout(timer);readingFrame=false}}
 async function uploadImage(){const f=$('image').files[0];if(!f)return say('请先选择图片');try{const bitmap=await createImageBitmap(f),canvas=document.createElement('canvas');canvas.width=428;canvas.height=142;const ctx=canvas.getContext('2d'),scale=Math.max(428/bitmap.width,142/bitmap.height);ctx.drawImage(bitmap,(428-bitmap.width*scale)/2,(142-bitmap.height*scale)/2,bitmap.width*scale,bitmap.height*scale);bitmap.close();let base64=canvas.toDataURL('image/jpeg',.65).split(',')[1];if(base64.length>16384)throw Error('图片过于复杂，请改用较简单背景');const chunks=Math.ceil(base64.length/256);for(let i=0;i<chunks;i++){const ok=await command({setImage:{type:+$('imageKind').value,totalPackets:chunks,number:i+1,size:base64.length,value:base64.slice(i*256,(i+1)*256)}});if(!ok)return;say('上传图片 '+Math.round((i+1)*100/chunks)+'%')}await command({setSkinKind:{value:3}});say('背景已保存');initialized=false}catch(e){say(e.message)}}
 function uploadFirmware(){const f=$('firmware').files[0];if(!f)return say('请先选择应用固件');const x=new XMLHttpRequest();x.open('POST','/api/ota');x.upload.onprogress=e=>{if(e.lengthComputable)$('otaProgress').value=e.loaded*100/e.total};x.onload=()=>say(x.status===200?'升级完成，设备正在重启':'升级失败：请使用本项目应用固件');x.onerror=()=>say('连接中断，请检查设备重启情况');x.send(f);say('正在上传固件…')}
 let fanDirty=false,fanPending=null,fanSent=0;
@@ -518,7 +524,12 @@ async function fanTest(on){if(await command({fanTest:on}))say(on?'风扇测试 5
 $('saveFanButton').onclick=saveFan;
 $('fanTestOn').onclick=()=>fanTest(true);
 $('fanTestOff').onclick=()=>fanTest(false);
-poll();setInterval(poll,1000);setInterval(()=>{if(!$('device').hidden)loadScreen()},10000);
+function resumeDashboard(){if(!document.hidden)poll()}
+window.addEventListener('online',resumeDashboard);
+window.addEventListener('pageshow',resumeDashboard);
+document.addEventListener('visibilitychange',resumeDashboard);
+poll();setInterval(resumeDashboard,1500);
+setInterval(()=>{if(!document.hidden&&!$('device').hidden)loadScreen()},10000);
 </script>
 </body>
 </html>

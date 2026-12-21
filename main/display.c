@@ -393,6 +393,10 @@ static void display_task(void *arg)
         if (e == ESP_OK && page == PAGE_CHARGE && !s.ota_busy && !(s.config.tips && s.alert_mode) &&
             any_charging(&s))
             animate_charge(&s, frame_start_us);
+        else if ((page == PAGE_CLOCK || page == PAGE_WEATHER) && !s.ota_busy) {
+            int64_t left = 160000 - (esp_timer_get_time() - frame_start_us);
+            vTaskDelay(pdMS_TO_TICKS(left > 10000 ? left / 1000 : 10));
+        }
         else
             vTaskDelay(pdMS_TO_TICKS(DISPLAY_REFRESH_MS));
     }

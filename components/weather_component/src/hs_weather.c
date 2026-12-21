@@ -12,6 +12,7 @@
 #include "device_storage.h"
 #include <ctype.h>
 #include <inttypes.h>
+#include <math.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -437,12 +438,53 @@ static void set_status(hs_weather_status_t status, uint32_t revision)
     xSemaphoreGive(lock);
 }
 
+static esp_err_t feed_chunk(esp_http_client_event_t *event)
+{
+    if (event->event_id == HTTP_EVENT_ON_DATA && event->data_len > 0)
+        hs_feed_bytes(event->user_data, event->data, event->data_len);
+    return ESP_OK;
+}
+
+static void check_quakes(hs_weather_config_t cfg, uint32_t revision)
+{
+    static hs_feed_t feed;
+    memset(&feed, 0, sizeof(feed));
+    feed.now = time(NULL);
+    feed.lat = cfg.latitude_e6 / 1000000.;
+    feed.lon = cfg.longitude_e6 / 1000000.;
+    esp_http_client_config_t options = {
+        .url = "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_day.csv",
+        .timeout_ms = 10000, .buffer_size = 1024, .disable_auto_redirect = true,
+        .crt_bundle_attach = esp_crt_bundle_attach, .user_agent = "PowerHub/1.1",
+        .event_handler = feed_chunk, .user_data = &feed,
+    };
+    esp_http_client_handle_t client = esp_http_client_init(&options);
+    bool ok = client && esp_http_client_perform(client) == ESP_OK &&
+              esp_http_client_get_status_code(client) == 200 &&
+              esp_http_client_is_complete_data_received(client);
+    if (client)
+        esp_http_client_cleanup(client);
+    hs_feed_bytes(&feed, "\n", 1);
+    ok = ok && feed.header && !feed.failed;
+    xSemaphoreTake(lock, portMAX_DELAY);
+    if (generation == revision) {
+        state.quake_online = ok;
+        if (ok) {
+            state.quake_checked = time(NULL);
+            state.quake = feed.best;
+        }
+    }
+    xSemaphoreGive(lock);
+    ESP_LOGI("USGS", "feed=%d event=%lld", ok, (long long)feed.best.epoch);
+}
+
 static void weather_task(void *arg)
 {
     (void)arg;
     uint32_t revision = UINT32_MAX;
     unsigned failures = 0;
     int64_t due_us = 0, last_request_us = -60000000;
+    int64_t quake_due = 0;
     bool previously_online = false;
     for (;;) {
         uint32_t notification = 0;
@@ -455,6 +497,7 @@ static void weather_task(void *arg)
         xSemaphoreGive(lock);
         if (revision != current_revision) {
             revision = current_revision;
+            quake_due = 0;
             due_us = 0;
             failures = 0;
             previously_online = false;
@@ -481,8 +524,13 @@ static void weather_task(void *arg)
             continue;
         }
         int64_t now_us = esp_timer_get_time();
-        if (now_us < due_us || now_us - last_request_us < MIN_REQUEST_SECONDS * 1000000LL)
+        if (now_us < due_us || now_us - last_request_us < MIN_REQUEST_SECONDS * 1000000LL) {
+            if (now_us >= quake_due && !cfg.reserved[0] && cfg.city[0]) {
+                check_quakes(cfg, revision);
+                quake_due = esp_timer_get_time() + 600000000LL;
+            }
             continue;
+        }
         last_request_us = now_us;
         esp_err_t geo_error = ESP_OK;
         if (cfg.auto_location || cfg.reserved[0]) {
@@ -506,6 +554,9 @@ static void weather_task(void *arg)
         if (generation == revision) {
             state.last_error = err;
             if (err == ESP_OK) {
+                state.temperature_jump = state.has_data && updated_us &&
+                    esp_timer_get_time() - updated_us <= 3600000000LL ?
+                    forecast.temperature_c - state.forecast.temperature_c : 0;
                 state.forecast = forecast;
                 state.has_data = true;
                 state.status = HS_WEATHER_READY;
@@ -596,6 +647,11 @@ esp_err_t hs_weather_get(hs_weather_snapshot_t *out)
         return ESP_ERR_INVALID_STATE;
     xSemaphoreTake(lock, portMAX_DELAY);
     *out = state;
+    int64_t now = time(NULL);
+    if (out->quake.epoch > now || now - out->quake.epoch > 86400)
+        out->quake.epoch = 0;
+    if (now - out->quake_checked > 1200 || out->status == HS_WEATHER_WAIT_NETWORK)
+        out->quake_online = false;
     if (out->has_data) {
         out->age_seconds = (uint32_t)((esp_timer_get_time() - updated_us) / 1000000);
         out->stale = out->age_seconds >= STALE_SECONDS || out->last_error != ESP_OK ||
@@ -604,6 +660,31 @@ esp_err_t hs_weather_get(hs_weather_snapshot_t *out)
     }
     xSemaphoreGive(lock);
     return ESP_OK;
+}
+
+const char *hs_weather_notice(const hs_weather_snapshot_t *w)
+{
+    if (!w->has_data || w->stale)
+        return "";
+    if (w->forecast.wind_kmh >= 60)
+        return "大风";
+    if (fabs(w->temperature_jump) >= 5)
+        return w->temperature_jump > 0 ? "气温骤升" : "气温骤降";
+    for (int i = 0; i < 3; ++i) {
+        int c = i ? w->forecast.days[i-1].weather_code : w->forecast.weather_code;
+        if (c >= 95 && c <= 99)
+            return i == 2 ? "明天雷雨" : "雷雨";
+        if (c == 65 || c == 82)
+            return i == 2 ? "明天强降雨" : "强降雨";
+        if (c == 66 || c == 67 || c == 56 || c == 57)
+            return i == 2 ? "明天冻雨" : "冻雨";
+        if (c == 75 || c == 86)
+            return i == 2 ? "明天大雪" : "大雪";
+    }
+    double delta = w->forecast.days[1].maximum_c - w->forecast.days[0].maximum_c;
+    if (fabs(delta) >= 8)
+        return delta > 0 ? "明天明显升温" : "明天明显降温";
+    return "";
 }
 
 void hs_weather_refresh(void)

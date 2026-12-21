@@ -165,33 +165,98 @@ static const char *condition(int c)
         return "雷雨";
     return "未知";
 }
+// The three phases share one amplitude envelope and rotate 120 degrees apart.
+void power_intro(uint16_t *buffer, unsigned index, int y, int rows)
+{
+    frame = buffer;
+    view_y = y;
+    view_h = rows;
+    clip_right = LCD_WIDTH;
+    static const unsigned ink[] = {0xffd33b, 0x32f594, 0xff524d};
+    static int wave[3][LCD_WIDTH];
+    static int last = -1;
+    if (last != (int)index) {
+        for (int i = 0; i < 3; ++i)
+            for (int x = 0; x < LCD_WIDTH; ++x) {
+                float phase = x * .035f - index * .43f + i * 2.094395f;
+                int amp = 47 - abs(x - 214) / 7;
+                wave[i][x] = 71 + (int)(amp * sinf(phase));
+            }
+        last = index;
+    }
+    for (int r = y; r < y + rows; ++r)
+        for (int x = 0; x < LCD_WIDTH; ++x)
+            pixel(x, r, (x % 18 == 16 && r % 18 == 17) ? 0x263e59 : 0x040c19);
+    for (int i = 0; i < 3; ++i)
+        for (int x = 0; x < LCD_WIDTH; ++x) {
+            int mid = wave[i][x];
+            if (mid < y - 7 || mid >= y + rows + 7)
+                continue;
+            for (int j = -6; j <= 6; ++j)
+                alpha(x, mid + j, ink[i], abs(j) <= 1 ? 15 : 7 - abs(j));
+            int head = (index * 24 + i * 127) % LCD_WIDTH;
+            if (abs(head - x) < 4)
+                rectangle(x, mid - 2, 1, 5, WHITE);
+        }
+    // Central badge with a split lightning mark.
+    for (int r = y; r < y + rows; ++r) {
+        int dy = r - 71;
+        for (int dx = -46; dx <= 46; ++dx) {
+            int d = dx * dx + dy * dy;
+            if (d < 43 * 43)
+                pixel(214 + dx, r, d < 40 * 40 ? 0x071322 : ink[(index / 4 + (dx > 0) + (dy > 0)) % 3]);
+            int t = r - 43;
+            if (t >= 0 && t < 56) {
+                int left = t < 31 ? 5 - t * 3 / 4 : -2 - (t - 31) / 4;
+                int right = t < 24 ? 14 - t / 2 : 18 - (t - 24) * 5 / 6;
+                if (dx >= left && dx <= right)
+                    pixel(214 + dx, r, t < 25 ? 0xffea78 : 0xffbc29);
+            }
+        }
+    }
+    text(12, 8, "POWER HUB", FONT_BODY, WHITE);
+    text(370, 9, "3 PHASE", FONT_SMALL, MUTED);
+    for (unsigned i = 0; i < 20; ++i)
+        rectangle(124 + i * 9, 130, 7, 3, i <= index ? ink[i / 7] : 0x203244);
+}
+
+static unsigned motion;
 static void weather_icon(int x, int y, int code, float size)
 {
+    if (y + size + 6 < view_y || y - 4 >= view_y + view_h)
+        return;
     float k = size / 22;
     if (code == 0 || code == 1 || code == 2) {
         float cx = x + 10 * k, cy = y + 10 * k;
         circle(cx, cy, 4.3f * k, 0xf5c86b);
         for (int i = 0; i < 8; i++) {
-            float a = i * .78539816f;
+            float a = i * .78539816f + (motion % 80) * .07853982f;
             line(cx + cosf(a) * 7 * k, cy + sinf(a) * 7 * k, cx + cosf(a) * 9 * k,
                  cy + sinf(a) * 9 * k, 1.15f * k, 0xf5c86b);
         }
         if (code == 0)
             return;
     }
+    x += (int)(2.5f * sinf((motion % 48) * .1309f));
     unsigned cloud = code == 3 ? 0x829aab : 0xc5d3df;
     circle(x + 8 * k, y + 12 * k, 4 * k, cloud);
     circle(x + 13 * k, y + 10 * k, 5 * k, cloud);
     circle(x + 18 * k, y + 13 * k, 3 * k, cloud);
     rounded(x + 5 * k, y + 12 * k, 16 * k, 5 * k, 2 * k, cloud, 15);
+    if (code >= 95 && motion % 32 < 8) {
+        line(x + 14*k, y + 13*k, x + 10*k, y + 17*k, 2*k, 0xffcf49);
+        line(x + 10*k, y + 17*k, x + 14*k, y + 17*k, 2*k, 0xffcf49);
+        line(x + 14*k, y + 17*k, x + 11*k, y + 22*k, 2*k, 0xffcf49);
+        return;
+    }
     if (code >= 51 && code != 71 && code != 73 && code != 75 && code != 77 && code != 85 &&
         code != 86)
         for (int i = 0; i < 3; i++)
-            line(x + (8 + i * 5) * k, y + 19 * k, x + (7 + i * 5) * k, y + 22 * k, 1.1f * k,
+            line(x + (8 + i * 5) * k, y + (17 + (motion + i * 2) % 5) * k, x + (7 + i * 5) * k, y + (19 + (motion + i * 2) % 5) * k, 1.1f * k,
                  0x5fbee4);
     if ((code >= 71 && code <= 77) || code == 85 || code == 86)
         for (int i = 0; i < 3; i++)
-            circle(x + (8 + i * 5) * k, y + 20 * k, 1 * k, WHITE);
+            circle(x + (8 + i * 5) * k, y + (18 + (motion / 2 + i * 2) % 6) * k, 1 * k, WHITE);
     if (code == 45 || code == 48) {
         line(x + 4 * k, y + 20 * k, x + 19 * k, y + 20 * k, 1 * k, MUTED);
     }
@@ -508,6 +573,7 @@ static void city_text(int x, int y, int width, const hs_weather_snapshot_t *w)
     }
     clip_right = saved;
 }
+static void event_strip(const hs_weather_snapshot_t *w);
 static void draw_clock(const station_snapshot_t *s, const struct tm *local, bool valid,
                        unsigned accent)
 {
@@ -548,9 +614,46 @@ static void draw_clock(const station_snapshot_t *s, const struct tm *local, bool
         text(end + 2, 42, "℃", FONT_BODY, accent);
         city_text(316, 78, 96, &w);
         text(316, 104, condition(w.forecast.weather_code), FONT_SMALL, MUTED);
+        if ((w.quake_online && w.quake.nearby && w.quake.epoch) || *hs_weather_notice(&w)) {
+            if (motion % 150 < 50)
+                event_strip(&w);
+        }
     } else
         text(276, 58, s->wifi_connected ? "天气加载中" : "等待配网", FONT_BODY, DIM);
 }
+static void event_strip(const hs_weather_snapshot_t *w)
+{
+    const char *notice = hs_weather_notice(w);
+    bool report = w->quake.epoch &&
+                  (!*notice || (w->quake.nearby && (motion / 50) % 2));
+    if (!report && !*notice && (motion / 50) % 2 == 0)
+        return;
+    char b[112];
+    unsigned tone = 0x96c5df;
+    if (report) {
+        time_t when = w->quake.epoch;
+        struct tm stamp;
+        gmtime_r(&when, &stamp);
+        snprintf(b, sizeof(b), "%s%s地震 M%.1f   %d km   %02d/%02d %02d:%02d UTC   USGS",
+                 w->quake_online ? "" : "缓存 ", w->quake.nearby ? "周边" : "全球",
+                 w->quake.magnitude, w->quake.km, stamp.tm_mon + 1, stamp.tm_mday,
+                 stamp.tm_hour, stamp.tm_min);
+        if (w->quake.nearby)
+            tone = 0xffad68;
+    } else if (*notice) {
+        tone = 0xffab54;
+        snprintf(b, sizeof(b), "天气提示   %s   /   预报参考", notice);
+    } else {
+        strcpy(b, w->quake_online ? "USGS   24h   M4.5+   暂无记录" : "USGS   地震数据暂不可用");
+    }
+    rectangle(0, 120, LCD_WIDTH, 22, 0x102539);
+    for (int i = 0; i < 24; ++i) {
+        int h = 1 + ((i + motion) % 9 == 0 ? 5 : (i % 3));
+        rectangle(10+i, 131-h, 1, 2*h, tone);
+    }
+    text(44, 124, b, FONT_BODY, tone);
+}
+
 static void draw_weather(const station_snapshot_t *s, unsigned accent)
 {
     hs_weather_snapshot_t w = {0};
@@ -558,21 +661,22 @@ static void draw_weather(const station_snapshot_t *s, unsigned accent)
     bool loaded = hs_weather_get(&w) == ESP_OK && w.has_data;
     if (s->config.skin == 3)
         rounded(4, 4, LCD_WIDTH - 8, LCD_HEIGHT - 8, 14, 0x070c14, 12);
-    city_text(16, 16, 150, &w);
+    city_text(16, 16, 124, &w);
     if (loaded) {
         snprintf(b, sizeof(b), "%.1f", w.forecast.temperature_c);
+        weather_icon(138, 29, w.forecast.weather_code, 56);
         int end = text(16, 48, b, FONT_TEMP, WHITE);
         text(end + 2, 62, "℃", FONT_BODY, accent);
-        text(16, 96, condition(w.forecast.weather_code), FONT_SMALL, MUTED);
+        text(16, 87, condition(w.forecast.weather_code), FONT_SMALL, MUTED);
         if (w.stale)
-            text(96, 96, "缓存", FONT_SMALL, 0xf5c86b);
+            text(96, 87, "缓存", FONT_SMALL, 0xf5c86b);
         if (w.forecast.humidity >= 0)
             snprintf(b, sizeof(b), "RH %d%%", w.forecast.humidity);
         else
             strcpy(b, "RH --");
-        text(16, 116, b, FONT_SMALL, DIM);
+        text(16, 104, b, FONT_SMALL, MUTED);
         snprintf(b, sizeof(b), "%.0fkm/h", w.forecast.wind_kmh);
-        text(96, 116, b, FONT_SMALL, DIM);
+        text(96, 104, b, FONT_SMALL, MUTED);
     } else {
         text(16, 48, "--", FONT_TEMP, DIM);
         text(16, 100,
@@ -592,12 +696,13 @@ static void draw_weather(const station_snapshot_t *s, unsigned accent)
             const hs_weather_day_t *d = &w.forecast.days[i];
             weather_icon(center - 14, 40, d->weather_code, 28);
             snprintf(b, sizeof(b), "%.0f", d->maximum_c);
-            centered(center, 84, b, FONT_BODY, WHITE);
+            centered(center, 77, b, FONT_BODY, WHITE);
             snprintf(b, sizeof(b), "%.0f", d->minimum_c);
-            centered(center, 110, b, FONT_SMALL, DIM);
+            centered(center, 98, b, FONT_SMALL, DIM);
         } else
             centered(center, 70, "--", FONT_SMALL, DIM);
     }
+    event_strip(&w);
 }
 static void draw_log(const charge_log_view_t *v, unsigned accent)
 {
@@ -640,6 +745,7 @@ void station_render(uint16_t *buffer, const station_snapshot_t *s, int page, con
     view_h = rows;
     clip_right = LCD_WIDTH;
     unsigned accent = s->config.skin == 2 ? 0xf5c86b : 0x68d8ce;
+    motion = anim;
     background(s, page);
     if (s->ota_busy) {
         text(24, 36, "固件升级中", FONT_BODY, accent);

@@ -17,8 +17,7 @@ enum {
     CLIP_BYTES = SLOT_BYTES,
     CHUNK_BYTES = 432U,
 };
-extern const uint8_t builtin[] asm("_binary_boot_mjpg_start");
-extern const uint8_t builtin_end[] asm("_binary_boot_mjpg_end");
+extern void power_intro(uint16_t *buffer, unsigned index, int y, int rows);
 extern bool station_jpeg_dimensions(const uint8_t *data, size_t n, int *width, int *height);
 static const esp_partition_t *area;
 static const uint8_t *mapped;
@@ -35,13 +34,13 @@ typedef struct {
 
 static const uint8_t *clip(unsigned slot)
 {
-    return slot ? mapped + (slot - 1U) * SLOT_BYTES : builtin;
+    return mapped + (slot - 1U) * SLOT_BYTES;
 }
 
 static bool get_frame(unsigned slot, unsigned index, const uint8_t **jpeg, uint32_t *size)
 {
     const uint8_t *p = clip(slot);
-    size_t left = slot ? SLOT_BYTES : (size_t)(builtin_end - builtin);
+    size_t left = SLOT_BYTES;
     if (index >= BOOT_FRAMES)
         return false;
     for (unsigned i = 0; i <= index; ++i) {
@@ -256,7 +255,23 @@ esp_err_t boot_anim_render(uint16_t *stripe, unsigned frame, int y, int rows,
     // 与 DMA 条带共用 drawing 锁，预留固定工作区，避免开机时申请 121 KB 帧缓冲。
     static uint32_t scratch[JPEG_WORK_BYTES / sizeof(uint32_t)];
     boot_decode_t ctx = {.stripe = stripe, .top = y, .bottom = y + rows, .send = send};
-    if (!get_frame(selected, frame, &ctx.data, &ctx.remaining))
+    unsigned slot = selected;
+    if (!slot) {
+        while (rows > 0) {
+            int n = rows > LCD_BAND ? LCD_BAND : rows;
+            power_intro(stripe, frame, y, n);
+            if (send) {
+                esp_err_t err = send(y, n);
+                if (err != ESP_OK)
+                    return err;
+            } else
+                stripe += n * LCD_WIDTH;
+            y += n;
+            rows -= n;
+        }
+        return ESP_OK;
+    }
+    if (!get_frame(slot, frame, &ctx.data, &ctx.remaining))
         return ESP_ERR_INVALID_SIZE;
     JDEC decoder = {0};
     JRESULT result = jd_prepare(&decoder, get_bytes, scratch, sizeof(scratch), &ctx);

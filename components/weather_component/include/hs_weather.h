@@ -1,6 +1,7 @@
 #ifndef HS_WEATHER_H
 #define HS_WEATHER_H
 #include "hs_weather_model.h"
+#include "hs_events.h"
 #include "esp_err.h"
 #ifdef __cplusplus
 extern "C" {
@@ -36,6 +37,10 @@ typedef struct {
     bool location_cached;
     uint32_t age_seconds;
     int64_t fetched_at_epoch;
+    hs_quake_t quake;
+    int64_t quake_checked;
+    bool quake_online;
+    float temperature_jump;
 } hs_weather_snapshot_t;
 
 /* Call once, from app startup, after existing NVS and Wi-Fi initialization.
@@ -45,6 +50,7 @@ esp_err_t hs_weather_configure(const hs_weather_config_t *config);
 esp_err_t hs_weather_get(hs_weather_snapshot_t *out);
 /* Manual refresh is rate limited to one request per minute. */
 void hs_weather_refresh(void);
+const char *hs_weather_notice(const hs_weather_snapshot_t *w);
 /* Re-check location after the Wi-Fi network changes. */
 void hs_weather_relocate(void);
 
