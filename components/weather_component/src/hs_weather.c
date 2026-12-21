@@ -361,6 +361,9 @@ static esp_err_t locate(hs_weather_config_t *cfg, uint32_t revision)
     /* This session can still use the verified location if cache persistence fails. */
     if (changed) {
         state.config = updated;
+        state.quake = (hs_quake_t){0};
+        state.quake_checked = 0;
+        state.quake_online = false;
         state.has_data = false;
         updated_us = 0;
     }

@@ -233,7 +233,7 @@ esp_err_t station_load_settings(void)
         c.night_stop = 700;
     if (c.timeout > 3600)
         c.timeout = 60;
-    if (c.page > PAGE_LOG)
+    if (c.page >= PAGE_LOG)
         c.page = 0;
     if (c.tips > 1)
         c.tips = 1;
@@ -442,7 +442,7 @@ static esp_err_t apply_json(const char *text, size_t length)
     INT_COMMAND("setMaxPower", max_power, 1, 1000);
     INT_COMMAND("setSkinKind", skin, 0, 3);
     INT_COMMAND("setTimeOut", timeout, 0, 3600);
-    INT_COMMAND("setPage", page, 0, PAGE_LOG);
+    INT_COMMAND("setPage", page, 0, PAGE_WEATHER);
     INT_COMMAND("setTips", tips, 0, 1);
     o = cJSON_GetObjectItemCaseSensitive(root, "setNight");
     if (o) {

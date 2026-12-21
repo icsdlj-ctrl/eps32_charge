@@ -45,6 +45,43 @@ canvas{display:block;width:100%;background:#020b16;border:1px solid #45545f;bord
 #chargeAlarm h2{color:#ff997e}
 #chargeAlarm form{text-align:right;margin-top:16px}
 #logHint.error{color:#ff997e}
+[hidden]{display:none!important}
+:root{--bg:#090e17;--cyan:#59e3cf;--line:#263748;--muted:#a0b2c6;--ink:#edf4fc;--r:18px}
+body{font-family:system-ui,"PingFang SC","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums;background:radial-gradient(ellipse at 50% 0,#142337,transparent 600px),var(--bg)}
+h2{font-size:17px;margin:0 0 16px;letter-spacing:.02em}h2:not(:first-child){border-top:1px solid var(--line);padding-top:20px;margin-top:22px}
+button,input,select{min-height:43px;border-radius:11px;transition:border-color .15s,background .15s}button:disabled{opacity:.52;cursor:wait}button:focus-visible,input:focus,select:focus{outline:2px solid var(--cyan);outline-offset:2px}
+input[type=checkbox]{width:17px;height:17px;min-height:0;vertical-align:middle}input[type=range]{accent-color:var(--cyan);padding:0;min-height:26px}
+input[type=file]{margin:12px 0}input::file-selector-button{color:var(--cyan);background:transparent;border:0;border-right:1px solid var(--line);margin-right:12px;padding-right:14px}
+.card,.port{background:#111c2b;box-shadow:0 8px 24px #0002}.card{padding:22px}.card,.cols>*,.row>*,.hero>*,.charge-grid>*{min-width:0;overflow-wrap:anywhere}
+.top{margin-bottom:20px}.logo{background:linear-gradient(140deg,#87ffe1,#26bfc3);border-radius:14px;font-size:30px}
+.brand strong{letter-spacing:.05em;font-size:19px}.brand small{color:#879fb8;font-size:10px}
+#connection{max-width:60%;text-align:right;overflow-wrap:anywhere}
+.nav{background:#0a1320;border:1px solid var(--line);padding:5px;border-radius:15px;display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
+.nav button,.nav button.on{padding:10px 0;border:none;border-radius:10px;white-space:nowrap}.nav button.on{background:#1c3942;color:#79f6df}
+.hero{min-height:166px;grid-template-columns:1fr 1.2fr;overflow:hidden;background:radial-gradient(ellipse at 15% 140%,#15655f,transparent 70%),linear-gradient(125deg,#102939,#112033);padding:24px}
+.hero svg{width:100%;overflow:visible}.ports{margin-bottom:16px}.port{padding:16px;border-radius:15px}.port b{font-size:16px}.port .w{font-size:22px;overflow-wrap:anywhere}.port.live{border-color:#30756c}.port.live b{color:var(--cyan)}.port.live b:after{content:'●';margin-left:8px;font-size:10px}
+.sub,.muted,.notice,label{line-height:1.65}.notice{background:#0e1926;border-color:#27384a;color:#adc2d7;padding:10px 12px;margin:12px 0}label{color:#b8c9d9;font-size:13px}
+#screen{max-width:650px;margin:16px auto;border:6px solid #070e16;box-shadow:0 0 0 1px #334359;border-radius:14px}#curve{border:0;border-radius:12px}#settings>.cols{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.heading,.toolbar,.pair,.item{display:flex;align-items:center;gap:10px}.heading,.toolbar,.pair{justify-content:space-between}.heading{margin-bottom:16px}.heading h2{margin:0}.tag{font-size:12px;color:var(--cyan);padding:4px 10px;background:#153634;border-radius:8px}
+.linkbox{background:linear-gradient(115deg,#103638,#113148);border:1px solid #235355;display:flex;align-items:center;padding:15px;gap:14px;border-radius:14px}
+.linkbox strong{display:block;font-size:17px;color:#ecfffc;overflow-wrap:anywhere}.linkbox small{color:#abd7d9}.wifiicon{flex:none;width:36px;color:var(--cyan)}.linkbox>div{flex:1;min-width:0}
+.bars{display:inline-flex;gap:3px;align-items:end;height:18px;flex:none}.bars i{width:4px;border-radius:2px;background:#395064}.bars i.on{background:var(--cyan)}
+.toolbar{margin:16px 0 10px}.tabs{display:flex;gap:4px}.tabs button,.textbtn{padding:7px 10px;font-size:13px;border:0;background:none;color:var(--muted);min-height:38px}.tabs button[aria-pressed=true]{background:#26384d;color:#fff}.textbtn{color:var(--cyan);font-weight:600}.textbtn:hover{background:#183335}
+.list{border:1px solid var(--line);border-radius:12px;background:#0b1521;max-height:260px;overflow:auto;scrollbar-width:thin;scrollbar-color:#3a5066 transparent}
+.item{padding:11px 13px;width:100%;border:0;background:none;text-align:left;border-radius:0;min-height:52px;font-size:14px}.item+.item{border-top:1px solid #203043}.item>span:first-child{flex:1;min-width:0;overflow-wrap:anywhere;white-space:pre-wrap}.item small{font-size:11px;color:var(--muted)}.item:hover,.item[aria-pressed=true]{background:#17363d;color:#75f4dc}.item:focus-visible{outline-offset:-3px}.item em{font-size:11px;color:var(--green);font-style:normal}.empty{padding:22px 10px;color:var(--muted);text-align:center;font-size:13px}
+#password{padding-right:64px}.secret{position:relative}.secret button{position:absolute;right:4px;top:50%;transform:translateY(-50%)}#join,#settings .card>button.primary{width:100%;margin-top:16px}
+#wifiFail{color:#ffad90;margin:10px 0 0}#wifiFail:empty,#message:empty{display:none}
+#message{position:fixed;bottom:max(20px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:max-content;max-width:90%;padding:11px 20px;border-radius:14px;background:#20394c;box-shadow:0 6px 32px #0006;z-index:8;color:#fff;pointer-events:none}
+details summary{cursor:pointer}#bt summary{font-weight:600}#bt .list{margin-top:10px}
+#weather{background:radial-gradient(circle at 87% 14%,#28537c,transparent 65%),#152f46;padding:17px;border-radius:15px;display:grid;grid-template-columns:1fr auto;gap:6px;align-items:center}
+#weather b{font-size:32px;line-height:1.2;font-weight:600;letter-spacing:-1px}#weather small{color:#bcd5eb;font-size:12px}#weather .sky{grid-column:2;grid-row:1/4;font-size:44px}
+.days{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}.day{padding:12px 5px;text-align:center;color:#a9c2db;font-size:12px;line-height:1.9}.day strong{display:block;color:#fff;font-size:15px}
+#weatherEvents{font-size:12px;line-height:1.7;color:var(--muted);margin-top:12px}#weatherEvents.warn{color:#ffc570}
+#device .card>button{margin:6px 3px 0 0}.diag-text{font-size:13px}.charge-summary{font-size:16px}
+@media(max-width:800px){.shell{padding:18px 14px 50px}#settings>.cols{display:block}.card{padding:16px}.hero{grid-template-columns:1fr .9fr;padding:18px;min-height:140px}.hero .big{font-size:40px}.top{gap:8px}.brand{gap:8px}.brand small{display:none}.brand strong{font-size:16px}.logo{width:34px;height:34px;border-radius:10px;font-size:24px}.nav{gap:2px}.nav button{font-size:13px}.port{padding:12px}.port .w{font-size:18px}.sub{font-size:11px}input,select{font-size:16px}#connection{font-size:11px;max-width:50%}.tabs button,.textbtn{padding:7px}.ports{gap:8px}.item{padding:10px}.toolbar{gap:3px}#curve{height:160px}.row{flex-wrap:wrap}.row>*{flex:1 1 110px}}
+@media(max-width:370px){.card{padding:12px}.tabs button,.textbtn{font-size:12px;padding:6px}.item{gap:6px}.item small{font-size:10px}.shell{padding-inline:9px}.brand strong{font-size:14px}}
+.heading{min-height:38px}#connection small{white-space:nowrap;color:var(--muted);font-size:11px}
+@media(max-width:800px){#connection{display:grid;grid-template-columns:auto auto;gap:1px 6px}#connection small{grid-column:2}#connection .dot{justify-self:end}.item{min-height:54px}}
 </style>
 </head>
 <body>
@@ -62,11 +99,18 @@ canvas{display:block;width:100%;background:#020b16;border:1px solid #45545f;bord
 <section id="home">
   <div class="hero">
     <div><div class="muted">实时总输出</div><div class="big"><span id="total">--</span> <small>W</small></div><div class="state"><i class="dot"></i> <span id="active">0</span>/4 路有读数</div></div>
+    <svg viewBox="0 0 420 120" aria-hidden="true" fill="none" stroke-width="2.8" stroke-linecap="round">
+    <defs><pattern id="grid" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="8" cy="8" r="1" fill="#467584"/></pattern></defs>
+    <path fill="url(#grid)" d="M0 0H420V120H0Z"/>
+    <path stroke="#ffcd66" d="M4 60C64 60 64 16 109 16S166 104 213 104 269 20 314 20 363 60 416 60"/>
+    <path stroke="#ff7784" d="M4 72C48 72 76 103 115 103S174 17 220 17 272 99 322 99 368 72 416 72"/>
+    <path stroke="#57efc6" d="M4 65C88 65 120 62 142 62H175L193 39 207 89 225 10 239 75 252 52 264 65H416"/>
+    </svg>
   </div>
   <div class="ports" id="ports"></div>
   <div class="card">
     <h2>充电曲线</h2>
-    <p class="muted">最近三分钟，每秒一个点。</p>
+    <p class="muted">最近 3 分钟 · 实时功率（W）</p>
     <canvas id="curve" width="1040" height="180"></canvas>
     <div class="sub"><span style="color:#32d9e9">总功率</span> · <span style="color:#57e3ac">C1</span> · <span style="color:#ffbf69">A1</span> · <span style="color:#8ab4ff">C2</span> · <span style="color:#ff8f8f">A2</span></div>
   </div>
@@ -75,35 +119,39 @@ canvas{display:block;width:100%;background:#020b16;border:1px solid #45545f;bord
   <div class="cols">
   <div>
   <div class="card">
-    <h2>无线局域网</h2>
-    <p class="notice">设备使用 2.4GHz Wi-Fi，最多记住 5 个。开机和断线后自动连接已记住的网络，多个时优先信号最好的一个。点选列表只填入名称，按保存后才会切换。已记住的网络密码可以留空，沿用设备里保存的密码。</p>
-    <label>附近的 Wi-Fi</label><select id="nearby" size="6" onchange="if(this.value)ssid.value=this.value"></select>
-    <button onclick="scanWifi()">扫描附近 Wi-Fi</button>
-    <label>已记住的 Wi-Fi</label><select id="savedWifi" size="5" onchange="if(this.value)ssid.value=this.value"></select>
-    <label>附近的蓝牙</label><select id="bleList" size="5"></select>
-    <button onclick="scanBle()">扫描附近蓝牙</button>
-    <label>Wi-Fi 名称</label><input id="ssid" autocomplete="off" maxlength="32">
-    <label>Wi-Fi 密码</label><input id="password" type="password" autocomplete="new-password" maxlength="63" placeholder="已记住的网络可留空">
-    <button class="primary" onclick="saveWifi()">保存并连接</button>
-    <p class="notice" id="wifiFail"></p>
+    <div class="heading"><h2>无线局域网</h2><span class="tag">2.4 GHz</span></div>
+    <div class="linkbox">
+      <svg class="wifiicon" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M3 11Q16 0 29 11M7 16Q16 8 25 16M11 21Q16 16 21 21"/><circle cx="16" cy="25" r="1" fill="currentColor"/></svg>
+      <div><strong id="networkName">读取网络…</strong><small id="networkInfo"></small></div><span id="liveBars"></span>
+    </div>
+    <div class="toolbar"><div class="tabs"><button id="tabNear" aria-pressed="true" onclick="networkTab(false)">附近网络</button><button id="tabSaved" aria-pressed="false" onclick="networkTab(true)">已保存</button></div>
+    <button id="scanBtn" class="textbtn" onclick="scanWifi()">↻ 扫描</button></div>
+    <div class="list" id="networks" aria-label="选择无线网络"></div>
+    <p class="sub">点选网络可自动填入名称，保存后才会切换。</p>
+    <label for="ssid">网络名称</label><input id="ssid" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="32" placeholder="从上方选择或手动输入">
+    <label for="password">密码</label><div class="secret"><input id="password" type="password" autocomplete="new-password" maxlength="63" placeholder="已保存的网络可留空"><button class="textbtn" id="reveal" type="button">显示</button></div>
+    <button class="primary" id="join" onclick="saveWifi()">保存并连接</button>
+    <p id="wifiFail" role="status"></p>
   </div>
+  <details class="card" id="bt"><summary>附近的蓝牙设备</summary><div class="list" id="bleList"></div><button class="textbtn" id="btScan" onclick="scanBle()">↻ 扫描蓝牙</button></details>
   </div>
   <div>
   <div class="card">
-    <h2>本地天气</h2>
+    <div class="heading"><h2>本地天气</h2><button class="textbtn" onclick="command({refreshWeather:true},true).then(ok=>{if(ok)say('已请求更新天气')})">↻ 更新</button></div>
     <div id="weather">等待网络和校时</div>
-    <div id="weatherEvents" role="status" style="margin-top:10px;color:#ffc56b"></div>
     <div id="days" class="days"></div>
-    <p class="muted">天气数据：中国天气网</p>
-    <button onclick="window.command({refreshWeather:true})">更新天气</button>
-    <h2>位置</h2>
-    <p class="notice">默认按公网 IP 自适应定位，天气描述为中文。自定义可只填城市；也可同时填写经纬度和时区。</p>
-    <label>定位方式</label>
-    <select id="locMode"><option value="auto">自适应（公网 IP）</option><option value="custom">自定义位置</option></select>
-    <label>城市</label><input id="locCity" maxlength="24" placeholder="例如 珠海">
-    <div class="row"><div><label>纬度</label><input id="locLat" inputmode="decimal" placeholder="可留空"></div><div><label>经度</label><input id="locLon" inputmode="decimal" placeholder="可留空"></div></div>
-    <label>时区</label><input id="locZone" placeholder="Asia/Shanghai，只填城市时可留空">
+    <div id="weatherEvents" role="status"></div>
+    <h2>天气位置</h2>
+    <label for="locMode">定位方式</label>
+    <select id="locMode"><option value="custom">指定城市</option><option value="auto">公网 IP 自动定位</option></select>
+    <div id="locationFields">
+    <label for="locCity">城市</label><input id="locCity" maxlength="24" placeholder="例如 珠海">
+    <details style="margin-top:12px" id="coords"><summary class="muted">经纬度与时区（可选）</summary>
+    <div class="row"><div><label for="locLat">纬度</label><input id="locLat" inputmode="decimal"></div><div><label for="locLon">经度</label><input id="locLon" inputmode="decimal"></div></div>
+    <label for="locZone">时区</label><input id="locZone" placeholder="Asia/Shanghai"></details></div>
+    <p class="sub">修改城市后重新查询坐标。地震提醒范围为该位置周围 500 公里。</p>
     <button class="primary" onclick="saveLocation()">保存位置</button>
+  </div><div class="card">
     <h2>显示</h2>
     <label>亮度 <span id="brightValue">35</span>%</label>
     <input id="bright" type="range" min="0" max="100" value="35" oninput="brightValue.textContent=this.value">
@@ -186,7 +234,7 @@ canvas{display:block;width:100%;background:#020b16;border:1px solid #45545f;bord
     <p class="muted" id="logHint">等待设备状态</p>
     <pre class="diag-text diag-events" id="logEntries" aria-labelledby="logTitle" tabindex="0">暂无记录</pre>
     <button onclick="window.command({saveChargeLog:true}).then(ok=>{if(ok)poll()})">保存当前读数</button>
-    <button onclick="window.command({setPage:{value:4}}).then(ok=>{if(ok)$('page').value=4})">在液晶上查看</button>
+
   </div>
   <div class="card">
     <h2 id="diagEventsLabel">最近状态变化</h2>
@@ -198,7 +246,7 @@ canvas{display:block;width:100%;background:#020b16;border:1px solid #45545f;bord
   <div class="card">
     <h2>设备屏幕</h2>
     <label>页面</label>
-    <select id="page"><option value="0">自动轮播</option><option value="1">充电数据</option><option value="2">桌面时钟</option><option value="3">本地天气</option><option value="4">充电日志</option></select>
+    <select id="page"><option value="0">自动轮播</option><option value="1">充电数据</option><option value="2">桌面时钟</option><option value="3">本地天气</option></select>
     <canvas id="screen" width="428" height="142"></canvas>
     <button class="primary" onclick="window.command({setPage:{value:+page.value}})">切换页面</button>
     <button onclick="loadScreen()">刷新屏幕</button>
@@ -235,16 +283,86 @@ for(const name of names){
   el.innerHTML='<b>'+name+'</b><div class=sub>'+captions[name]+'</div><div class=w>-- <small>W</small></div><div class=sub>-- V · -- A</div><div class=sub>--</div><div class=sub>-- mAh · -- Wh</div>';
   $('ports').append(el);
 }
-function show(id,btn){for(const s of ['home','settings','diagnostics','device'])$(s).hidden=s!==id;document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('on',b===btn));if(id==='device')loadScreen()}
-function say(s){$('message').textContent=s}
+function show(id,btn){window.scrollTo(0,0);for(const s of ['home','settings','diagnostics','device'])$(s).hidden=s!==id;document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('on',b===btn));if(id==='device')loadScreen();if(id==='home')drawCurve()}
+function say(s){clearTimeout(toast);$('message').textContent=s;toast=setTimeout(()=>$('message').textContent='',4500)}
 function explain(code){return {ESP_ERR_NOT_FOUND:'这个 Wi-Fi 还没有保存过密码，请填写至少 8 位；开放网络可留空',ESP_ERR_INVALID_ARG:'参数无效：请检查 Wi-Fi 名称、密码长度，或城市、经纬度和时区',ESP_ERR_TIMEOUT:'扫描超时，请再试一次'}[code]||code||'设置失败'}
-async function command(data,quiet){try{const r=await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});const j=await r.json();if(!r.ok)throw Error(explain(j.error));if(!quiet)say('已保存');return true}catch(e){say(e.message);return false}}
-async function saveWifi(){const kept=!password.value;if(await command({setWiFi:{ssid:ssid.value,psw:password.value}})){password.value='';say(kept?'已按这个名称记住的密码重新连接':'已保存。设备最多记住 5 个 Wi-Fi，并自动连接信号最好的一个')}}
-async function scanWifi(){say('正在扫描附近的 2.4GHz Wi-Fi…');if(await command({scanWiFi:true})){await poll();say('请点选一个 Wi-Fi，再输入密码保存')}}
-async function scanBle(){say('正在扫描附近蓝牙…');if(await command({scanBle:true})){await poll();say('蓝牙列表已更新')}}
-function signalText(item){const pct=item.signal!=null?item.signal:Math.max(0,Math.min(100,Math.round((item.rssi+100)*2)));return pct+'%  '+item.rssi+' dBm'}
-function fillWifiList(id,rows){const el=$(id);if(document.activeElement===el)return;const cur=el.value;el.replaceChildren();for(const row of rows){const o=document.createElement('option');o.value=row.ssid;o.textContent=row.label;el.append(o)}if(cur)el.value=cur}
-async function saveLocation(){const mode=locMode.value,data={mode};if(mode==='custom'){data.city=locCity.value.trim();if(locLat.value!==''||locLon.value!==''||locZone.value.trim()){data.latitude=+locLat.value;data.longitude=+locLon.value;data.timezone=locZone.value.trim()}}if(await command({setLocation:data}))say(mode==='auto'?'已改为按公网 IP 自适应定位':'已保存自定义位置')}
+async function command(data,quiet){try{const r=await fetch('/api/config',{method:'POST',signal:typeof AbortSignal.timeout==='function'?AbortSignal.timeout(18000):undefined,headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});const j=await r.json();if(!r.ok)throw Error(explain(j.error));if(!quiet)say('已保存');return true}catch(e){say(e.message);return false}}
+let lastNetwork, savedTab=false, lastRows='', lastBLE='', lastSky='', toast;
+function node(tag,text,cls){const el=document.createElement(tag);el.textContent=text;if(cls)el.className=cls;return el}
+function bars(db){
+ const b=node('span','','bars'), count=db==null?0:db>=-55?4:db>=-67?3:db>=-78?2:1;
+ for(let i=1;i<=4;i++){const c=node('i','',i<=count?'on':'');c.style.height=(i*4+1)+'px';b.append(c)}
+ return b
+}
+function networkTab(saved){
+ savedTab=saved;$('tabNear').setAttribute('aria-pressed',!saved);$('tabSaved').setAttribute('aria-pressed',saved);
+ $('networks').scrollTop=0;renderNetworks()
+}
+function highlight(){
+ for(const el of $('networks').children)if(el.tagName==='BUTTON')el.setAttribute('aria-pressed',el.value===$('ssid').value)
+}
+function renderNetworks(){
+ const j=lastNetwork||{},saved=j.wifiSaved||[],scan=j.wifiScan||[],online=j.config?.wifiState===2;
+ const key=JSON.stringify([savedTab,saved,scan,online,j.ssid]);
+ if(key===lastRows)return;lastRows=key;
+ $('tabSaved').textContent='已保存 '+saved.length+'/5';
+ const box=$('networks'),pos=box.scrollTop;
+ const rows=savedTab?saved.map(ssid=>scan.find(a=>a.ssid===ssid)||{ssid}):[...scan].sort((a,b)=>b.rssi-a.rssi);
+ const els=rows.map(a=>{
+  const b=node('button','','item');b.type='button';b.value=a.ssid;
+  b.append(node('span',a.ssid));
+  if(online&&a.ssid===j.ssid)b.append(node('em','已连接'));
+  else if(!savedTab&&saved.includes(a.ssid))b.append(node('em','已保存'));
+  else if(a.open)b.append(node('em','开放'));
+  if(a.rssi!=null)b.append(node('small',a.rssi+' dBm'),bars(a.rssi));
+  b.onclick=()=>{if($('ssid').value!==a.ssid)$('password').value='';$('ssid').value=a.ssid;highlight();$('password').placeholder=saved.includes(a.ssid)?'留空使用已保存的密码':a.open?'开放网络，无需密码':'输入 Wi-Fi 密码'};
+  return b
+ });
+ box.replaceChildren(...(els.length?els:[node('div',savedTab?'还没有保存网络':'点击扫描，查找附近的 Wi-Fi','empty')]));
+ box.scrollTop=pos;highlight()
+}
+$('ssid').addEventListener('input',()=>{$('password').value='';highlight()});
+$('reveal').onclick=()=>{const p=$('password');p.type=p.type==='password'?'text':'password';$('reveal').textContent=p.type==='password'?'显示':'隐藏'};
+async function saveWifi(){
+ const name=$('ssid').value,p=$('password'),size=v=>new TextEncoder().encode(v).length;
+ if(!name||size(name)>32)return say('请输入 1–32 字节的网络名称');
+ if(p.value&&(size(p.value)<8||size(p.value)>63))return say('Wi-Fi 密码需要 8–63 字节');
+ $('join').disabled=true;
+ try{if(await command({setWiFi:{ssid:name,psw:p.value}},true)){p.value='';p.type='password';$('reveal').textContent='显示';say('设置已保存，等待设备获取 IP')}}finally{$('join').disabled=false}
+}
+async function scan(id,cmd){
+ const btn=$(id),old=btn.textContent;btn.disabled=true;btn.textContent='扫描中…';
+ try{if(await command(cmd,true)){while(polling)await new Promise(r=>setTimeout(r,100));await poll();say('扫描完成')}}finally{btn.disabled=false;btn.textContent=old}
+}
+function scanWifi(){networkTab(false);return scan('scanBtn',{scanWiFi:true})}
+function scanBle(){return scan('btScan',{scanBle:true})}
+function updateLink(j,online){
+ lastNetwork=j;renderNetworks();
+ $('networkName').textContent=online?j.ssid:'等待连接';
+ $('networkInfo').textContent=online?'已连接 · '+j.ip+(j.wifiRssi==null?'':' · '+j.wifiRssi+' dBm'):'设备热点 · '+(j.apSsid||'--');
+ $('liveBars').replaceChildren(bars(online?j.wifiRssi:null));
+ const list=j.bleScan||[],key=JSON.stringify(list);
+ if(key!==lastBLE){
+  lastBLE=key;$('bleList').replaceChildren(...(list.length?list.map(a=>{const row=node('div','','item');row.append(node('span',a.name||a.addr),node('small',a.rssi+' dBm'),bars(a.rssi));return row}):[node('div','暂无蓝牙设备','empty')]))
+ }
+}
+function locationFields(){$('locationFields').hidden=$('locMode').value==='auto'}
+$('locMode').onchange=locationFields;
+$('locCity').oninput=()=>{for(const id of ['locLat','locLon','locZone'])$(id).value=''};
+function updateSky(w){
+ const key=JSON.stringify([w?.valid,w?.city,w?.condition,w?.temperature,w?.humidity,w?.wind,w?.stale,w?.days,w?.state]);
+ if(lastSky===key)return;lastSky=key;
+ const box=$('weather');$('days').replaceChildren();
+ if(!w?.valid){box.textContent=w?.state===6?'正在定位':'等待天气数据';return}
+ const c=w.condition||'',sky=/雷/.test(c)?'⛈️':/雪/.test(c)?'❄️':/雨/.test(c)?'🌧️':/云/.test(c)?'🌤️':/晴/.test(c)?'☀️':'☁️';
+ box.replaceChildren(node('span',(w.city||'本地')+' · '+c+(w.stale?'（缓存）':'')),node('b',w.temperature.toFixed(1)+'°C'),node('small','湿度 '+(w.humidity<0?'--':w.humidity+'%')+'　风速 '+w.wind.toFixed(0)+' km/h'),node('span',sky,'sky'));
+ w.days.forEach((d,i)=>{const el=node('div',['今天','明天','后天'][i],'day');el.append(node('strong',d.min.toFixed(0)+'° / '+d.max.toFixed(0)+'°'));if(d.rain>=0)el.append(node('span','降雨 '+d.rain+'%'));$('days').append(el)})
+}
+renderNetworks();
+async function saveLocation(){const mode=locMode.value,data={mode};if(mode==='custom'){data.city=locCity.value.trim();if(!data.city)return say('请填写城市');
+const fields=[locLat.value.trim(),locLon.value.trim(),locZone.value.trim()];
+if(fields.some(Boolean)&&(!fields.every(Boolean)||!Number.isFinite(+fields[0])||!Number.isFinite(+fields[1])||Math.abs(+fields[0])>90||Math.abs(+fields[1])>180))return say('请完整填写经纬度和时区，或全部留空');
+if(locLat.value!==''||locLon.value!==''||locZone.value.trim()){data.latitude=+locLat.value;data.longitude=+locLon.value;data.timezone=locZone.value.trim()}}if(await command({setLocation:data},true))say(mode==='auto'?'已切换到公网 IP 定位':'已保存指定城市')}
 const hhmm=v=>+v.replace(':','');
 function saveDisplay(){return command({setBright:{value:+$('bright').value},setSkinKind:{value:+$('skin').value},setMaxPower:{value:+$('maxPower').value},setTimeOut:{value:+$('timeout').value},setTips:{value:$('tips').checked?1:0},setNight:{nightModeIsOn:$('night').checked,nightBright:+$('nightBright').value,startTime:hhmm($('start').value),stopTime:hhmm($('stop').value)}})}
 const chargeDefaults = {protocols:255,legacy:254,pdProfiles:254,pdVersion:8,
@@ -440,30 +558,29 @@ async function poll(){
   if(!r.ok)throw Error('设备连接中断');
   const j=await r.json();
   const online=j.config.wifiState===2;
-  const hint=(online?'Wi-Fi 已连接 · '+(j.ssid?j.ssid+' · ':'')+j.ip+(j.wifiSignal!=null?' · '+j.wifiSignal+'% '+j.wifiRssi+' dBm':''):'等待 Wi-Fi 配网'+(j.ssid?' · '+j.ssid:''))+(j.wifiFail?' · '+j.wifiFail:'')+' · '+j.config.Ver+(j.apSsid?' · 热点 '+j.apSsid:'');
+  const hint=online?j.ip:'未连接路由器';
+  $('connection').style.color=online?'var(--green)':'var(--amber)';
   const dot=document.createElement('i');
   dot.className='dot';
-  $('connection').replaceChildren(dot,document.createTextNode(' '+hint));
+  $('connection').replaceChildren(dot,node('span',hint),node('small',j.config.Ver));
   showHealth(j);
   $('wifiFail').textContent=j.wifiFail||'';
-  if(j.wifiSaved){const scan=j.wifiScan||[];fillWifiList('savedWifi',j.wifiSaved.map(s=>{const hit=scan.find(a=>a.ssid===s);return {ssid:s,label:hit?s+'  '+signalText(hit):s}}))}
-  if(j.wifiScan)fillWifiList('nearby',j.wifiScan.map(a=>({ssid:a.ssid,label:a.ssid+'  '+signalText(a)+(a.open?'  开放':'')})));
-  if(j.bleScan)fillWifiList('bleList',j.bleScan.map(b=>({ssid:b.addr,label:(b.name||b.addr)+'  '+signalText(b)})));
+  updateLink(j,online);
   let total=0,active=0;
-  for(const name of names){const p=j[name]||{},el=$('port_'+name),ok=!!p.valid;if(ok){total+=p.P;active++}const cap=ok&&p.L>=0&&p.V>1?p.V*p.L:-1;el.children[2].innerHTML=(ok?(cap>=0?p.P.toFixed(1)+' / '+cap.toFixed(1):p.P.toFixed(1)):'--')+' <small>W</small>';el.children[3].textContent=ok?p.V.toFixed(2)+' V · '+p.I.toFixed(2)+(p.L>=0?' / '+Number(p.L).toFixed(2):'')+' A':(p.S||'未检测');el.children[4].textContent=(p.S?p.S+' · ':'')+clock(p.T);el.children[5].textContent=ok?((p.mAh||0).toFixed(0)+' mAh · '+(p.Wh||0).toFixed(2)+' Wh'):'累计电量 --'}
+  for(const name of names){const p=j[name]||{},el=$('port_'+name),ok=!!p.valid;el.classList.toggle('live',ok&&p.I>=.05);if(ok){total+=p.P;active++}const cap=ok&&p.L>=0&&p.V>1?p.V*p.L:-1;el.children[2].innerHTML=(ok?(cap>=0?p.P.toFixed(1)+' / '+cap.toFixed(1):p.P.toFixed(1)):'--')+' <small>W</small>';el.children[3].textContent=ok?p.V.toFixed(2)+' V · '+p.I.toFixed(2)+(p.L>=0?' / '+Number(p.L).toFixed(2):'')+' A':(p.S||'未检测');el.children[4].textContent=ok?(p.S?p.S+' · ':'')+clock(p.T):'等待读数';el.children[5].textContent=ok?((p.mAh||0).toFixed(0)+' mAh · '+(p.Wh||0).toFixed(2)+' Wh'):'累计电量 --'}
   $('total').textContent=active?total.toFixed(1):'--';$('active').textContent=active;
-  const w=j.weather;$('days').replaceChildren();
-  const q=w?.quakeTime ? (w.quakeNearby?'周边':'全球')+'地震 M'+w.quakeMagnitude.toFixed(1)+' · 距天气位置约 '+w.quakeKm+' km · '+new Date(w.quakeTime*1000).toLocaleString()+(w.usgsOnline?'':'（缓存）') : w?.usgsOnline?'近 24 小时未取得 M4.5+ 记录':'地震数据暂不可用';
-  $('weatherEvents').textContent=(w?.notice?'天气提示 · '+w.notice+' ｜ ':'')+'USGS · '+q+'。仅供参考，请以官方预警为准。';
-  if(w?.valid){$('weather').textContent=(w.city||'本地')+' · '+w.temperature.toFixed(1)+'℃ · '+w.condition+(w.stale?'（缓存）':'')+' · 湿度 '+(w.humidity<0?'--':w.humidity+'%')+' · 风 '+w.wind.toFixed(0)+' km/h';w.days.forEach((d,i)=>{const el=document.createElement('div');el.className='day';el.textContent=['今天','明天','后天'][i]+' '+d.min.toFixed(0)+'～'+d.max.toFixed(0)+'℃ · 降雨 '+(d.rain<0?'--':d.rain+'%');$('days').append(el)})}
-  else $('weather').textContent=w?.state===6?'正在根据公网 IP 定位':w?.state===2?'等待网络校时':'等待天气数据';
-  if(w&&!initialized){locMode.value=w.autoLocation?'auto':'custom';if(w.city&&w.city!=='IP定位')locCity.value=w.city;if(w.timezone)locZone.value=w.timezone;if(w.latitude||w.longitude){locLat.value=w.latitude;locLon.value=w.longitude}}
+  const w=j.weather;updateSky(w);
+  const quake=w?.quakeTime&&w.quakeNearby&&w.quakeKm<=500;
+  const q=quake?'USGS · 周边地震 M'+w.quakeMagnitude.toFixed(1)+' · 约 '+w.quakeKm+' km · '+new Date(w.quakeTime*1000).toLocaleString()+(w.usgsOnline?'':'（缓存）')+'，请以官方通报为准。':'';
+  $('weatherEvents').classList.toggle('warn',!!(w?.notice||quake));
+  $('weatherEvents').textContent=[w?.notice,q].filter(Boolean).join(' · ')||(!w?.usgsOnline?'USGS 地震数据暂不可用':'');
+  if(w&&!initialized){locMode.value=w.autoLocation?'auto':'custom';locationFields();if(w.city&&w.city!=='IP定位')locCity.value=w.city;if(w.timezone)locZone.value=w.timezone;if(w.latitude||w.longitude){locLat.value=w.latitude;locLon.value=w.longitude}}
   if(!initialized){const c=j.config;$('bright').value=c.bright;$('brightValue').textContent=c.bright;$('skin').value=c.imgState;$('maxPower').value=c.maxPower;$('timeout').value=c.timeOut;$('night').checked=c.nightModeIsOn;$('nightBright').value=c.nightBright;$('start').value=time(c.startTime);$('stop').value=time(c.stopTime);$('page').value=c.page;$('tips').checked=c.tips!==0;initialized=true}
   showChargeState(j.chargeAdvanced,{C2:j.C2,A2:j.A2});
   showChargeDiagnostics(j.chargeDiagnostics);
   showFan(j.fan);
   pushCurve(j);
-}catch(e){$('connection').textContent=e.message;showHealth(null);showChargeDiagnostics(null,true);showChargeState(null,{})}
+}catch(e){$('connection').style.color='var(--amber)';$('connection').textContent='正在重新连接…';$('networkName').textContent='等待设备响应';$('networkInfo').textContent='';$('liveBars').replaceChildren();showHealth(null);showChargeDiagnostics(null,true);showChargeState(null,{})}
 finally{clearTimeout(timeout);polling=false}}
 const curve=[];
 const curveColors=['#32d9e9','#57e3ac','#ffbf69','#8ab4ff','#ff8f8f'];
@@ -475,18 +592,26 @@ function pushCurve(j){
     row[index+1]=watts;
     row[0]+=watts;
   });
-  curve.push(row);if(curve.length>180)curve.shift();
-  const canvas=$('curve'),ctx=canvas.getContext('2d'),w=canvas.width,h=canvas.height;
+  row.at=Date.now();curve.push(row);while(curve.length&&row.at-curve[0].at>180000)curve.shift();
+  drawCurve()
+}
+function drawCurve(){
+  const canvas=$('curve');if($('home').hidden||!curve.length)return;
+  const row=curve[curve.length-1];
+  const cw=Math.max(240,canvas.clientWidth);if(canvas.width!==cw){canvas.width=cw;canvas.height=180}
+  const ctx=canvas.getContext('2d'),w=canvas.width,h=canvas.height;
   ctx.clearRect(0,0,w,h);ctx.fillStyle='#071019';ctx.fillRect(0,0,w,h);
   let max=5;curve.forEach(r=>r.forEach(v=>{if(v>max)max=v}));
   ctx.strokeStyle='#1d3344';ctx.lineWidth=1;
   for(let g=1;g<=3;g++){const y=h-16-(g/4)*(h-28);ctx.beginPath();ctx.moveTo(8,y);ctx.lineTo(w-8,y);ctx.stroke()}
   curveColors.forEach((color,series)=>{
     ctx.beginPath();ctx.strokeStyle=color;ctx.lineWidth=series?1.5:2.2;
-    curve.forEach((r,i)=>{const x=curve.length<2?8:8+i*(w-16)/(curve.length-1);const y=h-16-(r[series]/max)*(h-28);if(i)ctx.lineTo(x,y);else ctx.moveTo(x,y)});
+    curve.forEach((r,i)=>{const x=w-8-(row.at-r.at)*(w-16)/180000;const y=h-16-(r[series]/max)*(h-28);if(i)ctx.lineTo(x,y);else ctx.moveTo(x,y)});
     ctx.stroke();
   });
   ctx.fillStyle='#8da1b8';ctx.font='12px sans-serif';ctx.fillText(max.toFixed(0)+' W',12,16);
+  ctx.fillText('−3 min',10,h-3);ctx.fillText('现在',w-35,h-3);
+  if(!curve.some(r=>r[0]>0)){ctx.textAlign='center';ctx.fillText('等待充电数据',w/2,h/2-10);ctx.textAlign='left'}
 }
 let readingFrame=false;
 async function loadScreen(){if(readingFrame)return;readingFrame=true;

@@ -6,7 +6,7 @@
 #include "esp_err.h"
 #include "status_stream.h"
 
-#define STATION_VERSION "1.1.7-charge.45"
+#define STATION_VERSION "1.1.7-charge.46"
 #define LCD_WIDTH 428
 #define LCD_HEIGHT 142
 // 保留 JPEG 4:2:0 的一行 MCU，剩余内存留给 TLS 和实时状态读取。
@@ -157,6 +157,8 @@ esp_err_t station_start_usb(void);
 bool station_catch_boot_stop(void);
 bool station_app_held(void);
 void station_set_held(bool held);
+bool station_weather_tile(uint16_t *, int, int, unsigned, const station_snapshot_t *,
+                          int *, int *, int *);
 void station_render(uint16_t *buffer, const station_snapshot_t *s, int page, const struct tm *local,
                     bool valid, unsigned anim, int origin_y, int rows);
 esp_err_t station_present_write(size_t offset, const uint8_t *data, size_t length, bool flush);

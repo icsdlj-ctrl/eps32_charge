@@ -53,13 +53,14 @@ static void row(hs_feed_t *f)
     const double rad = .017453292519943295;
     double a = sin((v[0] - f->lat)*rad/2), b = sin((v[1] - f->lon)*rad/2);
     double q = a*a + cos(f->lat*rad)*cos(v[0]*rad)*b*b;
-    int km = (int)(12742 * asin(sqrt(fmin(1.0, q))) + .5);
-    bool local = km <= 800;
-    // Prefer regional reports. Otherwise show the strongest worldwide for context.
-    if (!f->best.epoch || (local && !f->best.nearby) ||
-        (local == f->best.nearby && (v[3] > f->best.magnitude + .001 ||
-         (fabs(v[3]-f->best.magnitude) < .001 && t > f->best.epoch))))
-        f->best = (hs_quake_t){t, (float)v[3], km, local};
+    double distance = 12742 * asin(sqrt(fmin(1.0, q)));
+    if (!isfinite(distance) || distance > 500.0)
+        return;
+    if (!f->best.epoch || distance < f->best_km ||
+        (distance == f->best_km && t > f->best.epoch)) {
+        f->best_km = distance;
+        f->best = (hs_quake_t){t, (float)v[3], (int)(distance + .5), true};
+    }
 }
 
 void hs_feed_bytes(hs_feed_t *f, const char *data, size_t count)

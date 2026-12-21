@@ -13,7 +13,8 @@
 #endif
 static uint16_t *frame;
 static int clip_right = LCD_WIDTH;
-static int view_y, view_h = LCD_HEIGHT;
+static int view_y, view_h = LCD_HEIGHT, stride = LCD_WIDTH;
+static hs_weather_snapshot_t frame_weather;
 static const unsigned WHITE = 0xeaf2f8, MUTED = 0x94aabd, DIM = 0x637e91;
 static uint16_t color(unsigned c)
 {
@@ -23,7 +24,7 @@ static uint16_t color(unsigned c)
 static void pixel(int x, int y, unsigned c)
 {
     if (x >= 0 && x < clip_right && x < LCD_WIDTH && y >= view_y && y < view_y + view_h)
-        frame[(y - view_y) * LCD_WIDTH + x] = color(c);
+        frame[(y - view_y) * stride + x] = color(c);
 }
 static void alpha(int x, int y, unsigned c, int a)
 {
@@ -33,7 +34,7 @@ static void alpha(int x, int y, unsigned c, int a)
         pixel(x, y, c);
         return;
     }
-    uint16_t old = frame[(y - view_y) * LCD_WIDTH + x];
+    uint16_t old = frame[(y - view_y) * stride + x];
     old = (old << 8) | (old >> 8);
     unsigned r = (old >> 11) & 31, g = (old >> 5) & 63, b = old & 31;
     r = (r << 3) | (r >> 2);
@@ -55,7 +56,7 @@ static void gradient(unsigned c)
     for (int y = view_y; y < view_y + view_h; y++) {
         unsigned r = ((c >> 16) & 255) * (130 - y / 2) / 100,
                  g = ((c >> 8) & 255) * (130 - y / 2) / 100, b = (c & 255) * (130 - y / 2) / 100;
-        rectangle(0, y, LCD_WIDTH, 1, (r << 16) | (g << 8) | b);
+        rectangle(0, y, stride, 1, (r << 16) | (g << 8) | b);
     }
 }
 static void rounded(int x, int y, int w, int h, float radius, unsigned c, int opacity)
@@ -221,28 +222,34 @@ void power_intro(uint16_t *buffer, unsigned index, int y, int rows)
 }
 
 static unsigned motion;
-static void weather_icon(int x, int y, int code, float size)
+static void weather_icon(float x, float y, int code, float size)
 {
     if (y + size + 6 < view_y || y - 4 >= view_y + view_h)
         return;
     float k = size / 22;
     if (code == 0 || code == 1 || code == 2) {
-        float cx = x + 10 * k, cy = y + 10 * k;
-        circle(cx, cy, 4.3f * k, 0xf5c86b);
+        float cx = x + (code ? 8 : 11) * k, cy = y + (code ? 8 : 11) * k;
+        float size_k = code ? .76f * k : k;
+        circle(cx, cy, 4.5f * size_k, 0xffc54a);
         for (int i = 0; i < 8; i++) {
-            float a = i * .78539816f + (motion % 80) * .07853982f;
-            line(cx + cosf(a) * 7 * k, cy + sinf(a) * 7 * k, cx + cosf(a) * 9 * k,
-                 cy + sinf(a) * 9 * k, 1.15f * k, 0xf5c86b);
+            float a = i * .78539816f + (motion % 240) * .02617994f;
+            float dx = cosf(a) * size_k, dy = sinf(a) * size_k;
+            line(cx + dx * 6.6f, cy + dy * 6.6f, cx + dx * 9, cy + dy * 9,
+                 1.3f * size_k, 0xffda77);
         }
-        if (code == 0)
+        if (!code)
             return;
     }
-    x += (int)(2.5f * sinf((motion % 48) * .1309f));
-    unsigned cloud = code == 3 ? 0x829aab : 0xc5d3df;
-    circle(x + 8 * k, y + 12 * k, 4 * k, cloud);
-    circle(x + 13 * k, y + 10 * k, 5 * k, cloud);
-    circle(x + 18 * k, y + 13 * k, 3 * k, cloud);
-    rounded(x + 5 * k, y + 12 * k, 16 * k, 5 * k, 2 * k, cloud, 15);
+    // Float coordinates keep the cloud silhouette continuous across pixel boundaries.
+    x += k * 1.25f * sinf((motion % 64) * .09817477f);
+    unsigned cloud = code == 3 ? 0x9eb1c7 : 0xdbe8f4;
+    float base = y + (code <= 2 ? 16 : 13) * k;
+    float scale = code == 1 ? .77f : 1.f;
+    float r = k * scale;
+    circle(x + 14*k - 5*r, base, 3.6f*r, cloud);
+    circle(x + 14*k, base - 2*r, 4.8f*r, cloud);
+    circle(x + 14*k + 4.4f*r, base, 3.2f*r, cloud);
+    line(x + 14*k - 4.8f*r, base + .9f*r, x + 14*k + 4.4f*r, base + .9f*r, 5.3f*r, cloud);
     if (code >= 95 && motion % 32 < 8) {
         line(x + 14*k, y + 13*k, x + 10*k, y + 17*k, 2*k, 0xffcf49);
         line(x + 10*k, y + 17*k, x + 14*k, y + 17*k, 2*k, 0xffcf49);
@@ -603,8 +610,7 @@ static void draw_clock(const station_snapshot_t *s, const struct tm *local, bool
         text(28, 116, s->ip, FONT_SMALL, DIM);
     clip_right = saved;
     rectangle(248, 22, 1, 100, 0x243240);
-    hs_weather_snapshot_t w = {0};
-    hs_weather_get(&w);
+    const hs_weather_snapshot_t w = frame_weather;
     if (w.has_data) {
         weather_icon(268, 24, w.forecast.weather_code, 36);
         if (w.stale || w.location_cached)
@@ -624,9 +630,9 @@ static void draw_clock(const station_snapshot_t *s, const struct tm *local, bool
 static void event_strip(const hs_weather_snapshot_t *w)
 {
     const char *notice = hs_weather_notice(w);
-    bool report = w->quake.epoch &&
-                  (!*notice || (w->quake.nearby && (motion / 50) % 2));
-    if (!report && !*notice && (motion / 50) % 2 == 0)
+    bool report = w->quake.epoch && w->quake.nearby && w->quake.km <= 500 &&
+                  (!*notice || (motion / 50) % 2);
+    if (!report && !*notice)
         return;
     char b[112];
     unsigned tone = 0x96c5df;
@@ -634,17 +640,16 @@ static void event_strip(const hs_weather_snapshot_t *w)
         time_t when = w->quake.epoch;
         struct tm stamp;
         gmtime_r(&when, &stamp);
-        snprintf(b, sizeof(b), "%s%s地震 M%.1f   %d km   %02d/%02d %02d:%02d UTC   USGS",
-                 w->quake_online ? "" : "缓存 ", w->quake.nearby ? "周边" : "全球",
+        snprintf(b, sizeof(b), "%s周边地震 M%.1f   %d km   %02d/%02d %02d:%02d UTC   USGS",
+                 w->quake_online ? "" : "缓存 ",
                  w->quake.magnitude, w->quake.km, stamp.tm_mon + 1, stamp.tm_mday,
                  stamp.tm_hour, stamp.tm_min);
         if (w->quake.nearby)
             tone = 0xffad68;
-    } else if (*notice) {
+    } else {
         tone = 0xffab54;
         snprintf(b, sizeof(b), "天气提示   %s   /   预报参考", notice);
-    } else {
-        strcpy(b, w->quake_online ? "USGS   24h   M4.5+   暂无记录" : "USGS   地震数据暂不可用");
+
     }
     rectangle(0, 120, LCD_WIDTH, 22, 0x102539);
     for (int i = 0; i < 24; ++i) {
@@ -656,12 +661,12 @@ static void event_strip(const hs_weather_snapshot_t *w)
 
 static void draw_weather(const station_snapshot_t *s, unsigned accent)
 {
-    hs_weather_snapshot_t w = {0};
+    const hs_weather_snapshot_t w = frame_weather;
     char b[72];
-    bool loaded = hs_weather_get(&w) == ESP_OK && w.has_data;
+    bool loaded = w.has_data;
     if (s->config.skin == 3)
         rounded(4, 4, LCD_WIDTH - 8, LCD_HEIGHT - 8, 14, 0x070c14, 12);
-    city_text(16, 16, 124, &w);
+    city_text(16, 16, 114, &w);
     if (loaded) {
         snprintf(b, sizeof(b), "%.1f", w.forecast.temperature_c);
         weather_icon(138, 29, w.forecast.weather_code, 56);
@@ -745,6 +750,10 @@ void station_render(uint16_t *buffer, const station_snapshot_t *s, int page, con
     view_h = rows;
     clip_right = LCD_WIDTH;
     unsigned accent = s->config.skin == 2 ? 0xf5c86b : 0x68d8ce;
+    if ((page == PAGE_CLOCK || page == PAGE_WEATHER) && origin_y == 0) {
+        if (hs_weather_get(&frame_weather) != ESP_OK)
+            frame_weather.has_data = false;
+    }
     motion = anim;
     background(s, page);
     if (s->ota_busy) {
@@ -774,4 +783,33 @@ void station_render(uint16_t *buffer, const station_snapshot_t *s, int page, con
         snprintf(line, sizeof(line), "打开 %s", s->alert_source[0] ? s->alert_source : "CURSOR");
         centered(LCD_WIDTH / 2, 82, line, FONT_SMALL, accent);
     }
+}
+
+// Reuse the DMA stripe as one packed icon. The drawing mutex protects all UI state.
+bool station_weather_tile(uint16_t *buffer, int page, int index, unsigned phase,
+                          const station_snapshot_t *s, int *x, int *y, int *size)
+{
+    bool clock = page == PAGE_CLOCK;
+    if (!frame_weather.has_data || (clock && index) || index > 3)
+        return false;
+    *size = clock ? 48 : index ? 38 : 68;
+    *x = clock ? 262 : index ? 231 + (index - 1) * 68 : 132;
+    *y = clock ? 18 : index ? 35 : 23;
+    frame = buffer;
+    clip_right = stride = view_h = *size;
+    view_y = *y;
+    motion = phase;
+    unsigned bg = s->config.skin == 2 ? 0x17120a : s->config.skin == 1 ? 0x061a24 : 0x070c14;
+    gradient(bg);
+    if (s->config.skin == 3)
+        for (int row = 0; row < *size; ++row)
+            for (int col = 0; col < *size; ++col)
+                alpha(col, *y+row, 0x070c14, 12);
+    int code = index ? frame_weather.forecast.days[index-1].weather_code :
+                       frame_weather.forecast.weather_code;
+    weather_icon(index ? 5 : 6, *y + (index ? 5 : 6), code, clock ? 36 : index ? 28 : 56);
+    if (clock && (frame_weather.stale || frame_weather.location_cached))
+        circle(40, 28, 2.2f, 0xf5c86b);
+    stride = clip_right = LCD_WIDTH;
+    return true;
 }

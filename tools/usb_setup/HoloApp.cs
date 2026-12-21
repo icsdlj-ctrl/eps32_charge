@@ -1671,7 +1671,6 @@ namespace HoloStation
             pagesRow.Children.Add(Pill("时钟", false, delegate { Page(2); }));
             pagesRow.Children.Add(Pill("天气", false, delegate { Page(3); }));
             pagesRow.Children.Add(Pill("充电", false, delegate { Page(1); }));
-            pagesRow.Children.Add(Pill("充电日志", false, delegate { Page(4); }));
             page.Children.Add(pagesRow);
             var card = Card();
             card.Margin = new Thickness(0, 18, 0, 0);

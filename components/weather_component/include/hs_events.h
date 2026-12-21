@@ -12,6 +12,7 @@ typedef struct {
 
 typedef struct {
     hs_quake_t best;
+    double best_km;
     double lat, lon;
     int64_t now;
     char line[512];

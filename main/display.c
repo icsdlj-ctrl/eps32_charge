@@ -67,12 +67,12 @@ static int visible_page(station_snapshot_t *s, charge_log_view_t *view)
     if (any_charging(s))
         charge_until = now + 2000000;
     // 同一帧的所有 DMA 条带复用同一条日志，避免跨页撕裂。
-    charge_log_view(view, page == PAGE_LOG);
+    charge_log_view(view, false);
     s->log_view = view;
     charge_locked = now < charge_until || view->popup;
     if (view->popup)
         return PAGE_LOG;
-    if (charge_locked && page != PAGE_LOG)
+    if (charge_locked)
         page = PAGE_CHARGE;
     if (boot_frame < BOOT_FRAMES && !s->ota_busy)
         page = PAGE_BOOT;
@@ -93,12 +93,13 @@ static esp_err_t lcd_cmd(uint8_t command, const void *data, size_t length)
 {
     return esp_lcd_panel_io_tx_param(lcd_io, command, data, length);
 }
-static esp_err_t send_rows(int y, int rows)
+static esp_err_t send_rect(int x, int y, int width, int rows)
 {
-    if (!stripe || !lcd_io || y < 0 || rows <= 0 || rows > LCD_BAND || y + rows > LCD_HEIGHT)
+    if (!stripe || !lcd_io || x < 0 || y < 0 || width <= 0 || rows <= 0 ||
+        x + width > LCD_WIDTH || y + rows > LCD_HEIGHT || width * rows > LCD_BAND * LCD_WIDTH)
         return ESP_ERR_INVALID_STATE;
-    uint16_t x0 = LCD_GAP_X;
-    uint16_t x1 = (uint16_t)(LCD_GAP_X + LCD_WIDTH - 1);
+    uint16_t x0 = LCD_GAP_X + x;
+    uint16_t x1 = (uint16_t)(x0 + width - 1);
     uint16_t y0 = (uint16_t)(LCD_GAP_Y + y);
     uint16_t y1 = (uint16_t)(y0 + rows - 1);
     uint8_t caset[4] = {x0 >> 8, x0 & 0xff, x1 >> 8, x1 & 0xff};
@@ -110,12 +111,44 @@ static esp_err_t send_rows(int y, int rows)
     if (err != ESP_OK)
         return err;
     xSemaphoreTake(transfer_done, 0);
-    err = esp_lcd_panel_io_tx_color(lcd_io, 0x2C, stripe, (size_t)rows * LCD_WIDTH * 2);
+    err = esp_lcd_panel_io_tx_color(lcd_io, 0x2C, stripe, (size_t)rows * width * 2);
     if (err != ESP_OK)
         return err;
     if (xSemaphoreTake(transfer_done, pdMS_TO_TICKS(1000)) != pdTRUE)
         return ESP_ERR_TIMEOUT;
     return ESP_OK;
+}
+static esp_err_t send_rows(int y, int rows)
+{
+    return send_rect(0, y, LCD_WIDTH, rows);
+}
+
+static unsigned weather_phase;
+static void animate_weather(int page, const station_snapshot_t *s, int64_t start)
+{
+    _Static_assert(68 * 68 <= LCD_BAND * LCD_WIDTH, "largest weather tile must fit DMA");
+    while (esp_timer_get_time() - start < 900000) {
+        vTaskDelay(pdMS_TO_TICKS(95));
+        if (xSemaphoreTake(drawing, 0) != pdTRUE)
+            continue;
+        if (presenting) {
+            xSemaphoreGive(drawing);
+            return;
+        }
+        int x, y, size;
+        unsigned next = weather_phase + 1;
+        esp_err_t err = ESP_OK;
+        for (int i = 0; i < 4 && station_weather_tile(stripe, page, i, next, s, &x, &y, &size); i++) {
+            err = send_rect(x, y, size, size);
+            if (err != ESP_OK)
+                break;
+        }
+        if (err == ESP_OK)
+            weather_phase = next;
+        xSemaphoreGive(drawing);
+        if (err != ESP_OK)
+            break;
+    }
 }
 static esp_err_t push_held(void)
 {
@@ -146,7 +179,7 @@ bool station_copy_frame(uint8_t *buffer, size_t offset, size_t n)
     localtime_r(&now, &local);
     charge_log_view_t log_view;
     int page = visible_page(&s, &log_view);
-    unsigned anim = charge_frame();
+    unsigned anim = (page == PAGE_CLOCK || page == PAGE_WEATHER) ? weather_phase : charge_frame();
     size_t done = 0;
     while (done < n) {
         size_t pos = offset + done;
@@ -188,7 +221,7 @@ bool station_stream_frame(bool (*write)(const uint8_t *data, size_t size, void *
     localtime_r(&now, &local);
     charge_log_view_t log_view;
     int page = visible_page(&s, &log_view);
-    unsigned anim = charge_frame();
+    unsigned anim = (page == PAGE_CLOCK || page == PAGE_WEATHER) ? weather_phase : charge_frame();
     bool ok = true;
     for (int y = 0; y < LCD_HEIGHT && ok; y += LCD_BAND) {
         int rows = LCD_HEIGHT - y;
@@ -358,7 +391,7 @@ static void display_task(void *arg)
             continue;
         }
         int64_t frame_start_us = esp_timer_get_time();
-        unsigned anim = charge_frame();
+        unsigned anim = (page == PAGE_CLOCK || page == PAGE_WEATHER) ? weather_phase : charge_frame();
         esp_err_t e = ESP_OK;
         if (page == PAGE_BOOT) {
             e = boot_anim_render(stripe, boot_frame, 0, LCD_HEIGHT, send_rows);
@@ -393,10 +426,9 @@ static void display_task(void *arg)
         if (e == ESP_OK && page == PAGE_CHARGE && !s.ota_busy && !(s.config.tips && s.alert_mode) &&
             any_charging(&s))
             animate_charge(&s, frame_start_us);
-        else if ((page == PAGE_CLOCK || page == PAGE_WEATHER) && !s.ota_busy) {
-            int64_t left = 160000 - (esp_timer_get_time() - frame_start_us);
-            vTaskDelay(pdMS_TO_TICKS(left > 10000 ? left / 1000 : 10));
-        }
+        else if (e == ESP_OK && (page == PAGE_CLOCK || page == PAGE_WEATHER) &&
+                 !s.ota_busy && !(s.config.tips && s.alert_mode))
+            animate_weather(page, &s, frame_start_us);
         else
             vTaskDelay(pdMS_TO_TICKS(DISPLAY_REFRESH_MS));
     }
