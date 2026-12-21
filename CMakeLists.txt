@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
 set(COMPONENTS main)
-set(PROJECT_VER "1.1.7-charge.49")
+set(PROJECT_VER "1.1.7-charge.50")
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 project(holo_weather_station)

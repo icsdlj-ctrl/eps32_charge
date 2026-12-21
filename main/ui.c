@@ -168,6 +168,17 @@ static const char *condition(int c)
 }
 #include "intro_type.h"
 
+// Smoothstep with 4-bit coverage, clamped before and after each reveal.
+static int intro_fade(int t, int length)
+{
+    if (t <= 0)
+        return 0;
+    if (t >= length)
+        return 15;
+    int cube = length * length * length;
+    return (15 * t * t * (3 * length - 2 * t) + cube / 2) / cube;
+}
+
 // Keep fractional wave heights until the final RGB565 blend. Each column
 // distributes its coverage over adjacent rows instead of stamping a brush.
 void power_intro(uint16_t *buffer, unsigned index, int y, int rows)
@@ -181,6 +192,24 @@ void power_intro(uint16_t *buffer, unsigned index, int y, int rows)
         buffer[n] = navy;
 
     const int left = (LCD_WIDTH - MARK_WIDTH) / 2;
+    // A single local flash. The panel backlight stays at the user's setting.
+    static const uint8_t pulse[] = {0, 6, 15, 12, 8, 5, 3, 1};
+    int flash = index < sizeof(pulse) ? pulse[index] : 0;
+    if (flash) {
+        for (int row = y; row < y + rows && row < 90; ++row) {
+            int dy = row - 46;
+            for (int dx = -42; dx <= 42; ++dx) {
+                int a = 42 * 42 - dx * dx - dy * dy;
+                if (a > 0) {
+                    // Blend straight into the navy base to avoid visible 4-bit rings.
+                    unsigned glow = (unsigned)(flash * a * a) / 420000U;
+                    pixel(left + 17 + dx, row, 0x050d1b + ((glow / 4) << 16) +
+                          (glow << 8) + glow * 7 / 8);
+                }
+            }
+        }
+    }
+    int t = (int)index;
     for (int row = y; row < y + rows; ++row) {
         int r = row - 23;
         if (r < 0 || r >= MARK_HEIGHT)
@@ -188,12 +217,18 @@ void power_intro(uint16_t *buffer, unsigned index, int y, int rows)
         for (unsigned j = mark_row[r]; j < mark_row[r + 1]; j += 2) {
             int x = mark_spans[j] >> 7;
             int count = 1 + (mark_spans[j] & 127);
-            unsigned ink = x < 42 || x >= MARK_SPLIT ? 0x63e4d5 : 0xf2f7ff;
+            bool bolt = x < 42;
+            unsigned ink = bolt || x >= MARK_SPLIT ? 0x63e4d5 : 0xf2f7ff;
+            if (bolt)
+                ink += (unsigned)(156 * flash / 15) << 16 |
+                       (unsigned)(27 * flash / 15) << 8 | (unsigned)(42 * flash / 15);
+            int opacity = bolt ? intro_fade(t + 1, 3) : intro_fade(t - 3 - (x - 42) / 36, 8);
+            int coverage = (mark_spans[j + 1] * opacity + 7) / 15;
             for (int k = 0; k < count; ++k)
-                alpha(left + x + k, row, ink, mark_spans[j + 1]);
+                alpha(left + x + k, row, ink, coverage);
         }
     }
-    if (y + rows <= 76 || y > 124)
+    if (t <= 8 || y + rows <= 76 || y > 124)
         return;
 
     // Champagne, sea glass and coral, 120 degrees apart. Fade both ends
@@ -202,7 +237,7 @@ void power_intro(uint16_t *buffer, unsigned index, int y, int rows)
     static int16_t height[3][LCD_WIDTH];
     static int last = -1;
     if (last != (int)index) {
-        float phase = -(float)index * .168f;
+        float phase = -(float)index * .105f;
         float u = sinf(phase), v = cosf(phase);
         for (int x = 0; x < LCD_WIDTH; x++) {
             float q = (2.f*x - (LCD_WIDTH - 1)) / (LCD_WIDTH - 1);
@@ -216,9 +251,12 @@ void power_intro(uint16_t *buffer, unsigned index, int y, int rows)
         }
         last = (int)index;
     }
-    for (int x = 0; x < LCD_WIDTH; ++x) {
+    // Feather the stroke tips over 64 pixels to soften motion between frames.
+    int front = (t - 8) * (LCD_WIDTH + 64) / 24;
+    for (int x = 0; x < LCD_WIDTH && x < front; ++x) {
         int edge = x < LCD_WIDTH/2 ? x : LCD_WIDTH-1-x;
         int opacity = edge >= 52 ? 15 : edge * 15 / 52;
+        opacity = (opacity * intro_fade(front - x, 64) + 7) / 15;
         for (int i = 0; i < 3; ++i) {
             int mid = 100 * 256 + height[i][x];
             int base = mid >> 8;

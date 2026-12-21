@@ -30,7 +30,7 @@ static uint16_t *stripe;
 static esp_lcd_panel_io_handle_t lcd_io;
 static SemaphoreHandle_t transfer_done;
 static SemaphoreHandle_t drawing;
-static unsigned boot_frame;
+static unsigned boot_frame, boot_count, boot_period_ms;
 static int held_band = -1;
 static volatile bool charge_locked;
 enum {
@@ -74,7 +74,7 @@ static int visible_page(station_snapshot_t *s, charge_log_view_t *view)
         return PAGE_LOG;
     if (charge_locked)
         page = PAGE_CHARGE;
-    if (boot_frame < BOOT_FRAMES && !s->ota_busy)
+    if (boot_frame < boot_count && !s->ota_busy)
         page = PAGE_BOOT;
     return page;
 }
@@ -345,13 +345,22 @@ static void animate_charge(const station_snapshot_t *s, int64_t frame_start_us)
         vTaskDelay(pdMS_TO_TICKS((remaining_us + DISPLAY_US_PER_MS - 1) / DISPLAY_US_PER_MS));
 }
 
+static void begin_intro(void)
+{
+    bool custom = boot_anim_custom();
+    boot_frame = 0;
+    boot_count = custom ? BOOT_FRAMES : INTRO_FRAMES;
+    boot_period_ms = custom ? BOOT_FRAME_MS : INTRO_FRAME_MS;
+    boot_anim_progress(true, false);
+}
+
 static void display_task(void *arg)
 {
     (void)arg;
     bool panel_on = false;
     unsigned last_brightness = UINT32_MAX;
     uint32_t ticks = 0;
-    boot_anim_progress(true, false);
+    begin_intro();
     bool boot_ok = true;
     for (;;) {
         station_snapshot_t s;
@@ -366,9 +375,8 @@ static void display_task(void *arg)
                                  s.config.night_stop))
             brightness = s.config.night_brightness;
         if (boot_anim_requested()) {
-            boot_frame = 0;
+            begin_intro();
             boot_ok = true;
-            boot_anim_progress(true, false);
         }
         charge_log_view_t log_view;
         int page = visible_page(&s, &log_view);
@@ -392,7 +400,7 @@ static void display_task(void *arg)
         if (page == PAGE_BOOT) {
             e = boot_anim_render(stripe, boot_frame, 0, LCD_HEIGHT, send_rows);
             boot_ok = boot_ok && e == ESP_OK;
-            if (++boot_frame == BOOT_FRAMES) {
+            if (++boot_frame == boot_count) {
                 boot_anim_progress(false, boot_ok);
                 ESP_LOGI("LCD", "boot animation frames=%u ok=%d", boot_frame, boot_ok);
             }
@@ -425,7 +433,7 @@ static void display_task(void *arg)
         xSemaphoreGive(drawing);
         if (page == PAGE_BOOT) {
             int64_t left =
-                BOOT_FRAME_MS * DISPLAY_US_PER_MS - (esp_timer_get_time() - frame_start_us);
+                boot_period_ms * DISPLAY_US_PER_MS - (esp_timer_get_time() - frame_start_us);
             vTaskDelay(left > 0 ? pdMS_TO_TICKS((left + DISPLAY_US_PER_MS - 1) / DISPLAY_US_PER_MS)
                                 : 1);
             continue;

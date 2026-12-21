@@ -9,6 +9,8 @@ esp_err_t fan_command(const cJSON *root);
 bool fan_status(status_stream_t *out);
 
 enum { BOOT_FRAMES = 20U, BOOT_FRAME_MS = 120U };
+enum { INTRO_FRAMES = 40U, INTRO_FRAME_MS = 75U };
+bool boot_anim_custom(void);
 void boot_anim_init(void);
 esp_err_t boot_anim_command(const cJSON *o);
 bool boot_anim_status(status_stream_t *out);

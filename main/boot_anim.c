@@ -178,6 +178,11 @@ esp_err_t boot_anim_command(const cJSON *o)
     return verified(choice) ? choose(choice) : ESP_ERR_INVALID_CRC;
 }
 
+bool boot_anim_custom(void)
+{
+    return selected != 0;
+}
+
 bool boot_anim_requested(void)
 {
     return atomic_exchange(&preview, false);
