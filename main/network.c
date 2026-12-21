@@ -91,6 +91,15 @@ static const wifi_scan_config_t scan_cfg = {
     .scan_time.active.max = 65,
     .home_chan_dwell_time = 100,
 };
+int station_signal_percent(int rssi)
+{
+    if (rssi >= -50)
+        return 100;
+    if (rssi <= -100)
+        return 0;
+    return (rssi + 100) * 2;
+}
+
 static esp_err_t json_response(httpd_req_t *req, const char *body)
 {
     httpd_resp_set_type(req, "application/json; charset=utf-8");
@@ -499,11 +508,13 @@ static bool load_wifi(wifi_config_t *cfg)
 }
 static esp_err_t home(httpd_req_t *req)
 {
-    extern const char web_start[] asm("_binary_web_html_start");
-    extern const char web_end[] asm("_binary_web_html_end");
+    extern const char web_start[] asm("_binary_web_html_gz_start");
+    extern const char web_end[] asm("_binary_web_html_gz_end");
     httpd_resp_set_type(req, "text/html; charset=utf-8");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
-    return httpd_resp_send(req, web_start, web_end - web_start - 1);
+    if (httpd_resp_set_hdr(req, "Content-Encoding", "gzip") != ESP_OK)
+        return ESP_FAIL;
+    return httpd_resp_send(req, web_start, web_end - web_start);
 }
 typedef struct {
     char saved[WIFI_MEMORY][sizeof(slots[0].ssid)];
@@ -643,9 +654,18 @@ static __attribute__((noinline)) bool write_base(status_stream_t *out)
 {
     station_snapshot_t s;
     station_snapshot(&s);
+#if CONFIG_BT_ENABLED
     enum { BLE_LIST_COUNT = 12U };
     station_ble_device_t devices[BLE_LIST_COUNT];
     int count = station_ble_copy(devices, BLE_LIST_COUNT);
+    if (!status_bool(out, "bleEnabled", true))
+        return false;
+#else
+    const station_ble_device_t *devices = NULL;
+    int count = 0;
+    if (!status_bool(out, "bleEnabled", false))
+        return false;
+#endif
     wifi_status_t wifi = {0};
     copy_wifi_status(&wifi);
     hs_weather_snapshot_t weather;

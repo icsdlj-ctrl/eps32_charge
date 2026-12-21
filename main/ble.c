@@ -1,6 +1,18 @@
 /* GATT service/characteristic IDs and JSON names recovered from holoStation.
  * NimBLE lifecycle follows Espressif's bleprph example (Apache-2.0). */
 #include "station.h"
+#if !CONFIG_BT_ENABLED
+esp_err_t station_scan_ble(void)
+{
+    return ESP_ERR_NOT_SUPPORTED;
+}
+int station_ble_copy(station_ble_device_t *out, int max)
+{
+    (void)out;
+    (void)max;
+    return 0;
+}
+#else
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/queue.h"
@@ -244,14 +256,6 @@ esp_err_t station_start_ble(void)
     nimble_port_freertos_init(host_task);
     return ESP_OK;
 }
-static int signal_percent(int rssi)
-{
-    if (rssi >= -50)
-        return 100;
-    if (rssi <= -100)
-        return 0;
-    return (rssi + 100) * 2;
-}
 esp_err_t station_scan_ble(void)
 {
     if (!ble_scan_done)
@@ -304,7 +308,4 @@ int station_ble_copy(station_ble_device_t *out, int max)
     xSemaphoreGive(ble_lock);
     return n;
 }
-int station_signal_percent(int rssi)
-{
-    return signal_percent(rssi);
-}
+#endif // CONFIG_BT_ENABLED

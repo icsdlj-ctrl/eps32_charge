@@ -4,7 +4,20 @@
 
 ![设备界面](docs/images/screen.png)
 
-当前版本为 `1.1.7-charge.46`，使用 ESP-IDF 5.5、4 MB Flash 和 428 × 142 横屏。
+当前版本为 `1.1.7-charge.47`，使用 ESP-IDF 5.5、4 MB Flash 和 428 × 142 横屏。
+
+### 精简版
+
+默认保留 Wi-Fi、USB、网页控制、天气和地震记录、动画、充电日志和双分区 OTA。关闭蓝牙广播、BLE 控制和扫描，以及原配网界面未使用的企业级 Wi-Fi 认证。状态接口通过 `bleEnabled` 指示蓝牙能力。网页和 Windows 工具会按此字段隐藏蓝牙入口。
+
+构建时自动把网页压缩成 gzip，浏览器负责解压。精简版保留 HTTPS 客户端和完整的根证书包。串口系统日志以警告和错误为主，保留断言检查，失败时通过地址定位。
+
+已有工程请使用独立的配置文件和构建目录，以免旧 sdkconfig 覆盖默认设置。执行以下第一条命令生成精简版，或执行第二条命令按需编译带蓝牙的版本。
+
+```sh
+idf.py -B build-compact -D SDKCONFIG=build-compact/sdkconfig build
+idf.py -B build-ble -D SDKCONFIG=build-ble/sdkconfig -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.ble" build
+```
 
 ### 电力开机动画、动态天气与地震记录
 
@@ -25,7 +38,7 @@
 - 连续有效采样采用梯形积分；瞬间电流跌落、传感器失联和长采样间隔不会错误补计电量或误清零。
 - 时钟、自动轮播、原生字号 4 位灰度抗锯齿字体、天气图标和四路充电卡片。
 - 亮度、跨午午夜间模式、主题、自定义 JPEG 背景和双分区 OTA。
-- BLE：`HoloStationV3`，服务 `180A`，通知 `2A29`，写入 `2A24`，保留原 JSON 命令。
+- 可选 BLE 版本：`HoloStationV3`，服务 `180A`，通知 `2A29`，写入 `2A24`，保留原 JSON 命令。
 - Windows USB 串口配网工具，以及设备内置网页控制面板。
 
 累计值是充电接口的输出电量，保存在 RAM；重启、OTA 或满足清零条件时清空。它不直接等于电池内部的真实容量。
@@ -86,7 +99,7 @@ charge.44 不再向热点客户端下发默认网关和 DNS。已有构建目录
 
 网页提供附近 Wi-Fi 扫描、最多 5 个已记网络、页面切换、mAh/Wh 查看、亮度/夜间模式、清零延时、背景上传和 OTA。点选热点后输入密码即可保存。
 
-HTTP/USB `/api/status` 各路增加 `mAh`、`Wh`；`weather` 包含 `city`、`autoLocation`、`locationCached`、`timezone` 等字段。BLE 遥测保持原结构，避免新增字段后超出 517 字节 MTU。
+HTTP/USB `/api/status` 各路增加 `mAh`、`Wh`；`weather` 包含 `city`、`autoLocation`、`locationCached`、`timezone` 等字段。可选 BLE 版本的遥测保持原结构，避免新增字段后超出 517 字节 MTU。
 
 ## 编译
 
@@ -110,7 +123,7 @@ python tools/generate_font.py NotoSansSC.ttf
 
 ## 预编译固件
 
-charge.46 的应用在构建目录 `build/holo_weather_station.bin`。升级前核对应用版本和板型，以下旧版预编译包未随本次应用更新。
+charge.47 的应用在构建目录 `build/holo_weather_station.bin`。升级前核对应用版本和板型，以下旧版预编译包未随本次应用更新。
 
 [`firmware`](firmware) 包含应用、引导程序、分区表、OTA 初始化数据、合并镜像和 SHA256 校验表。
 

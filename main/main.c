@@ -46,7 +46,9 @@ void app_main(void)
             const hs_weather_config_t config = {.version = 2, .enabled = 1, .auto_location = 1};
             ESP_ERROR_CHECK(hs_weather_configure(&config));
         }
+#if CONFIG_BT_ENABLED
         ESP_ERROR_CHECK(station_start_ble());
+#endif
     }
     if (station_start_usb() != ESP_OK)
         ESP_LOGW("MAIN", "USB task did not start");

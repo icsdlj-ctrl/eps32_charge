@@ -3,22 +3,35 @@ from PIL import Image,ImageFont,ImageDraw
 import re,sys
 project=Path(__file__).resolve().parent.parent
 source=''.join((project/'main'/name).read_text(encoding='utf8') for name in ('ui.c','charge_log.c'))
-chars=set(chr(i) for i in range(32,127))|set(chr(i) for i in range(160,256))|set(c for c in source if ord(c)>127)|set('珠海广州深圳北京上海天津重庆成都武汉杭州南京西安东莞佛山中山江门阳江湛江汕头汕尾惠州茂名梅州揭阳潮州韶关肇庆河源清远云浮香港澳门特别行政区市县台湾高雄台北海南南宁长沙福厦昆明合肥兰西宁乌鲁木齐济郑哈尔滨大连沈阳石家庄长春太原贵阳呼和浩特银川拉萨岛苏州无锡宁波青大风气温骤升降明天雷雨强冻雪显℃周一二三四五六日容量电量充电晴间多云阴雾毛毛雨冻雪阵雷未知缓存联网校时')
+chars=set(chr(i) for i in range(32,127))|set(chr(i) for i in range(160,256))|set(c for c in source if ord(c)>127)|set('全据球珠海广州深圳北京上海天津重庆成都武汉杭州南京西安东莞佛山中山江门阳江湛江汕头汕尾惠州茂名梅州揭阳潮州韶关肇庆河源清远云浮香港澳门特别行政区市县台湾高雄台北海南南宁长沙福厦昆明合肥兰西宁乌鲁木齐济郑哈尔滨大连沈阳石家庄长春太原贵阳呼和浩特银川拉萨岛苏州无锡宁波青大风气温骤升降明天雷雨强冻雪显℃周一二三四五六日容量电量充电晴间多云阴雾毛毛雨冻雪阵雷未知缓存联网校时')
 font_path=sys.argv[1]
 styles=[('SMALL',10,500,9,12,chars),('BODY',12,500,11,15,chars),
         ('VALUE',20,550,19,25,set('0123456789.-')),
         ('TEMP',26,500,24,31,set('0123456789.-')),
         ('CLOCK',44,500,38,45,set('0123456789:-'))]
-pool=bytearray();arrays=[];counts=[]
+pool=bytearray();arrays=[];counts=[];offsets={}
 for style,size,weight,baseline,height,alphabet in styles:
     font=ImageFont.truetype(font_path,size);font.set_variation_by_axes([weight]);glyphs=[]
     for c in sorted(alphabet,key=ord):
         l,t,r,b=font.getbbox(c,anchor='ls');w=max(0,r-l);h=max(0,b-t)
-        advance=round(font.getlength(c));offset=len(pool)
+        advance=round(font.getlength(c));data=b''
         if w and h:
             im=Image.new('L',(w,h));ImageDraw.Draw(im).text((-l,-t),c,font=font,fill=255,anchor='ls')
-            pixels=[min(15,(v+8)//17) for v in im.getdata()]
-            pool.extend((pixels[i]<<4)|(pixels[i+1] if i+1<len(pixels) else 0) for i in range(0,len(pixels),2))
+            # Crop only pixels that were transparent at the original 4-bit depth.
+            im=im.point([min(15,(v+8)//17) for v in range(256)])
+            bounds=im.getbbox()
+            if bounds:
+                l+=bounds[0]; t+=bounds[1]
+                im=im.crop(bounds); w,h=im.size
+                pixels=im.tobytes()
+                data=bytes((pixels[i]<<4)|(pixels[i+1] if i+1<len(pixels) else 0)
+                           for i in range(0,len(pixels),2))
+            else:
+                w=h=0
+        if data not in offsets:
+            offsets[data]=len(pool)
+            pool.extend(data)
+        offset=offsets[data]
         glyphs.append(f'{{{ord(c)},{w},{h},{advance},{l},{baseline+t},{offset}}}')
     counts.append(len(glyphs))
     arrays.append(f'static const station_glyph_t font_{style.lower()}[]={{\n'+',\n'.join(glyphs)+'\n};\n')

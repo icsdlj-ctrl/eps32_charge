@@ -133,7 +133,7 @@ details summary{cursor:pointer}#bt summary{font-weight:600}#bt .list{margin-top:
     <button class="primary" id="join" onclick="saveWifi()">保存并连接</button>
     <p id="wifiFail" role="status"></p>
   </div>
-  <details class="card" id="bt"><summary>附近的蓝牙设备</summary><div class="list" id="bleList"></div><button class="textbtn" id="btScan" onclick="scanBle()">↻ 扫描蓝牙</button></details>
+  <details class="card" id="bt" hidden><summary>附近的蓝牙设备</summary><div class="list" id="bleList"></div><button class="textbtn" id="btScan" onclick="scanBle()">↻ 扫描蓝牙</button></details>
   </div>
   <div>
   <div class="card">
@@ -337,6 +337,7 @@ async function scan(id,cmd){
 function scanWifi(){networkTab(false);return scan('scanBtn',{scanWiFi:true})}
 function scanBle(){return scan('btScan',{scanBle:true})}
 function updateLink(j,online){
+ $("bt").hidden=j.bleEnabled===false;
  lastNetwork=j;renderNetworks();
  $('networkName').textContent=online?j.ssid:'等待连接';
  $('networkInfo').textContent=online?'已连接 · '+j.ip+(j.wifiRssi==null?'':' · '+j.wifiRssi+' dBm'):'设备热点 · '+(j.apSsid||'--');

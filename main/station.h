@@ -6,7 +6,7 @@
 #include "esp_err.h"
 #include "status_stream.h"
 
-#define STATION_VERSION "1.1.7-charge.46"
+#define STATION_VERSION "1.1.7-charge.47"
 #define LCD_WIDTH 428
 #define LCD_HEIGHT 142
 // 保留 JPEG 4:2:0 的一行 MCU，剩余内存留给 TLS 和实时状态读取。

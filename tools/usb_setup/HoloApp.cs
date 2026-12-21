@@ -735,6 +735,8 @@ namespace HoloStation
         PickList nearby;
         PickList saved;
         PickList ble;
+        Border bleScan;
+        StackPanel bleGroup;
         TextBox ssid;
         PasswordBox secret;
         TextBox revealed;
@@ -1002,14 +1004,15 @@ namespace HoloStation
             actions.Children.Add(Pill("保存并连接", true, SaveWifi));
             actions.Children.Add(Pill("显示密码", false, TogglePassword));
             actions.Children.Add(Pill("打开网页", false, OpenWeb));
-            var bleScan = Pill("扫描附近蓝牙", false, delegate { Run(delegate { link.WriteJson(new Dictionary<string, object> { { "scanBle", new Dictionary<string, object>() } }); Note("正在扫描附近蓝牙，大约 3 秒。", "good"); }); });
+            bleScan = Pill("扫描附近蓝牙", false, delegate { Run(delegate { link.WriteJson(new Dictionary<string, object> { { "scanBle", new Dictionary<string, object>() } }); Note("正在扫描附近蓝牙，大约 3 秒。", "good"); }); });
             actions.Children.Add(bleScan);
             form.Children.Add(actions);
             var advanced = Pill("高级充电", false, delegate { ShowPage("charge"); });
             advanced.Margin = new Thickness(0, 10, 0, 0);
             form.Children.Add(advanced);
             ble = new PickList { Height = 160, Margin = new Thickness(0, 16, 0, 0) };
-            form.Children.Add(Labeled("附近蓝牙", ble));
+            bleGroup = Labeled("附近蓝牙", ble);
+            form.Children.Add(bleGroup);
             Grid.SetRow(form, 3);
             page.Children.Add(form);
             return page;
@@ -2241,6 +2244,8 @@ namespace HoloStation
             }
             saved.SetItems(savedRows);
             nearby.SetItems(nearRows);
+            bool hasBle = !data.ContainsKey("bleEnabled") || Json.Bool(data["bleEnabled"]);
+            bleScan.Visibility = bleGroup.Visibility = hasBle ? Visibility.Visible : Visibility.Collapsed;
             var bleRows = new List<Row>();
             if (data.ContainsKey("bleScan"))
                 foreach (var item in Json.Items(data["bleScan"]))
