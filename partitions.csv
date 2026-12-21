@@ -8,5 +8,6 @@ app1,app,ota_1,0x1d0000,0x1c0000,
 spiffs,data,spiffs,0x390000,0x5000,
 coredump,data,coredump,0x395000,0x5000,
 # Wi-Fi, display settings and weather. Never move this offset. Grow only into
-# the unused flash after 0x3aa000, and add new values as new NVS keys.
+# the gap before 0x3b0000. 0x3b0000..0x3fffff is reserved for two boot animation
+# slots registered at runtime to keep deployed partition tables compatible.
 storage,data,nvs,0x39a000,0x10000,

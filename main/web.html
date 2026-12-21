@@ -1,22 +1,524 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>自动定位天气充电站</title>
-<style>*{box-sizing:border-box}body{margin:0;background:#07111f;color:#e8f2ff;font:15px system-ui,sans-serif}.wrap{max-width:900px;margin:auto;padding:22px 16px}h1{font-size:24px;margin:0 0 6px}h2{font-size:17px;margin:0 0 14px}small,.muted{color:#91a7c1}.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.panel,.port{background:#112034;border:1px solid #263b54;border-radius:14px;padding:16px;margin-top:15px}.power{font-size:26px;font-weight:700;margin:8px 0;color:#55dbed}.cols{display:grid;grid-template-columns:1fr 1fr;gap:14px}label{display:block;margin:12px 0 5px}input,select,button{font:inherit;border-radius:8px;min-height:38px}input,select{width:100%;background:#071322;color:inherit;border:1px solid #344b68;padding:7px 10px}input[type=checkbox]{width:auto;min-height:0}button{background:#55dbed;color:#042531;border:0;padding:8px 16px;cursor:pointer;margin-top:12px}select[size]{height:auto;padding:4px}button.secondary{background:#2c405a;color:#d9e8fa}.row{display:flex;gap:10px}.row>*{flex:1}.weather{font-size:20px;line-height:1.6}.days{display:flex;gap:8px;margin-top:12px}.day{flex:1;padding:10px;background:#0b1728;border-radius:10px;font-size:13px}.notice{color:#a6b9cf;line-height:1.5}canvas{display:block;width:100%;height:auto;image-rendering:auto;background:#000;border-radius:5px;margin-top:12px}#message{min-height:22px;margin-top:14px;color:#6ce8b6}@media(max-width:620px){.cols{grid-template-columns:1fr}.grid{grid-template-columns:repeat(2,1fr)}}</style>
-<body><main class=wrap><h1>自动定位天气充电站</h1><div class=muted id=connection>连接中…</div><div class=panel><h2>设备屏幕</h2><select id=page><option value=0>自动轮播</option><option value=1>充电数据</option><option value=2>桌面时钟</option><option value=3>本地天气</option></select><canvas id=screen width=284 height=76></canvas><button onclick="command({setPage:{value:+page.value}})">切换页面</button><button class=secondary onclick="loadScreen()">刷新屏幕</button></div><div class=grid id=ports></div><div class=panel><h2>本地天气</h2><div id=weather class=weather>等待网络和校时</div><div id=days class=days></div><small>天气数据：Open-Meteo.com</small><br><button onclick="command({refreshWeather:true})">更新天气</button></div><div class=cols><section class=panel><h2>联网</h2><p class=notice>设备使用 2.4GHz Wi-Fi，最多记住 5 个。开机和断线后会自动连接已记住的网络，多个时优先信号最好的一个。点选列表只填入名称，按保存后才会切换。</p><label>附近的 Wi-Fi</label><select id=nearby size=6 onchange="if(this.value)ssid.value=this.value"></select><button class=secondary onclick="scanWifi()">扫描附近 Wi-Fi</button><label>已记住的 Wi-Fi</label><select id=savedWifi size=5 onchange="if(this.value)ssid.value=this.value"></select><label>附近的蓝牙</label><select id=bleList size=5></select><button class=secondary onclick="scanBle()">扫描附近蓝牙</button><label>Wi-Fi 名称</label><input id=ssid autocomplete=off maxlength=32><label>Wi-Fi 密码</label><input id=password type=password autocomplete=new-password maxlength=63 placeholder="已记住的网络可留空"><button onclick="saveWifi()">保存并连接</button><p class=notice id=wifiFail></p><h2 style="margin-top:24px">天气预报位置</h2><p class=notice>默认按公网 IP 自适应定位，天气描述为中文。自定义可只填城市，设备会查询经纬度；也可同时填写经纬度和时区。</p><label>定位方式</label><select id=locMode><option value=auto>自适应（公网 IP）</option><option value=custom>自定义位置</option></select><label>城市</label><input id=locCity maxlength=24 placeholder="例如 珠海"><div class=row><div><label>纬度</label><input id=locLat inputmode=decimal placeholder="可留空"></div><div><label>经度</label><input id=locLon inputmode=decimal placeholder="可留空"></div></div><label>时区</label><input id=locZone placeholder="Asia/Shanghai，只填城市时可留空"><button onclick="saveLocation()">保存位置</button><h2 style="margin-top:24px">背景图片</h2><select id=imageKind><option value=1>时钟背景</option><option value=2>充电背景</option><option value=0>开机背景</option></select><input type=file id=image accept="image/*"><button onclick="uploadImage()">上传背景</button><p class=notice>图片会裁切为 284×76。选择“自定义图片”皮肤后显示。</p></section><section class=panel><h2>显示设置</h2><label>亮度 <span id=brightValue>35</span>%</label><input id=bright type=range min=0 max=100 value=35 oninput="brightValue.textContent=this.value"><label>皮肤</label><select id=skin><option value=0>经典黑</option><option value=1>冰蓝</option><option value=2>暖金</option><option value=3>自定义图片</option></select><label>总功率刻度（W）</label><input id=maxPower type=number min=1 max=1000 value=300><label>低于 0.05A 后清零延时（秒）</label><input id=timeout type=number min=0 max=3600 value=3><label><input id=night type=checkbox> 夜间模式</label><div class=row><div><label>开始</label><input id=start type=time value="22:00"></div><div><label>结束</label><input id=stop type=time value="07:00"></div></div><label>夜间亮度（%）</label><input id=nightBright type=number min=0 max=100 value=8><button onclick="saveDisplay()">保存设置</button></section></div><section class=panel><h2>固件升级</h2><p class=notice>选择本项目的应用固件 holo_weather_station.bin，上传后设备自动重启。</p><input id=firmware type=file accept=".bin"><button onclick="uploadFirmware()">上传固件</button><progress id=otaProgress max=100 value=0 style="width:100%;margin-top:12px"></progress></section><div id=message role=status></div></main>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PowerHub</title>
+<style>
+:root{color-scheme:dark;--bg:#0a101a;--panel:#111c29;--panel2:#162334;--line:#26384b;--muted:#8da1b8;--ink:#ecf4fc;--cyan:#32d9e9;--green:#57e3ac;--amber:#ffbf69;--r:14px;font-family:Inter,"Microsoft YaHei","PingFang SC",system-ui,sans-serif}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 80% -20%,#17364b 0,transparent 45%),var(--bg);color:var(--ink);font-size:14px;line-height:1.55}
+button,input,select{font:inherit}button{cursor:pointer;color:inherit;border:1px solid var(--line);background:var(--panel2);border-radius:9px;padding:9px 14px}button:hover{border-color:var(--cyan)}button.primary{background:var(--cyan);color:#062128;font-weight:700;border-color:var(--cyan)}
+input,select{background:#0b1521;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:10px 12px;width:100%}input[type=checkbox]{width:auto;accent-color:var(--cyan)}
+.shell{max-width:1120px;margin:auto;padding:26px 22px 48px}.top{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:22px}
+.brand{display:flex;align-items:center;gap:12px}.logo{width:42px;height:42px;border-radius:13px;background:linear-gradient(135deg,#35d9e8,#1591b1);display:grid;place-items:center;color:#05242c;font-size:24px;font-weight:700}
+.brand strong{font-size:20px;letter-spacing:.04em}.brand small,.muted{color:var(--muted)}.brand small{display:block;font-size:11px;letter-spacing:.08em;margin-top:3px}
+.state{display:inline-flex;align-items:center;gap:7px;color:var(--green);font-size:12px}.dot{width:7px;height:7px;border-radius:50%;background:currentColor;box-shadow:0 0 10px currentColor}
+.nav{display:flex;gap:6px;border-bottom:1px solid var(--line);margin-bottom:18px;overflow:auto}.nav button{background:transparent;border:0;border-bottom:3px solid transparent;border-radius:0;color:var(--muted);font-weight:650;padding:12px 16px}.nav button.on{color:var(--cyan);border-bottom-color:var(--cyan)}
+.card{background:linear-gradient(145deg,#142130,#101a27);border:1px solid var(--line);border-radius:var(--r);padding:18px;margin-bottom:14px}
+.hero{display:grid;grid-template-columns:1.3fr .7fr;gap:18px;align-items:center;background:radial-gradient(ellipse at 0% 100%,#1b4755,transparent 66%),linear-gradient(120deg,#142b3c,#102132);border:1px solid #2d4e5e;border-radius:14px;padding:22px;margin-bottom:14px}
+.hero .big{font-size:56px;line-height:1;font-weight:700;letter-spacing:-.05em;margin:6px 0 10px}.hero .big small{font-size:20px;color:#a8d6df;font-weight:400}
+.ports{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}.port{background:#142130;border:1px solid var(--line);border-radius:12px;padding:13px;min-width:0}
+.port b{font-size:13px}.port .w{font-size:26px;font-weight:650;letter-spacing:-.04em;margin-top:8px;color:var(--cyan)}.port .w small{font-size:12px;color:var(--muted);font-weight:400}
+.sub{color:var(--muted);font-size:12px;margin-top:4px}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:14px}label{display:block;margin:12px 0 6px;color:var(--muted);font-size:12px}
+.row{display:flex;gap:10px}.row>*{flex:1}.notice{padding:11px 13px;border:1px solid #2d455a;background:#132535;border-radius:9px;color:#b5ccdc;font-size:12px;line-height:1.7}
+.charge-summary{cursor:pointer;font-size:17px;font-weight:650}
+.charge-fields{min-width:0;border:0;margin:0;padding:0}
+.charge-group{margin:12px 0;border:1px solid var(--line);border-radius:9px;padding:8px 12px 12px;min-width:0}
+.charge-group legend{padding:0 6px;color:var(--ink);font-size:13px}
+.charge-checks{display:grid;grid-template-columns:repeat(auto-fit,minmax(108px,1fr));column-gap:10px}
+.charge-checks label{display:flex;align-items:center;gap:7px;margin:5px 0;color:var(--ink)}
+.charge-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,154px),1fr));gap:4px 12px}
+.charge-grid label{margin:6px 0}
+.charge-grid input,.charge-grid select{margin-top:4px}
+.charge-grid small{display:block;color:var(--cyan);margin-top:5px;font-size:12px}
+.charge-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.diag-text{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.7;margin:8px 0 0}
+.diag-events{max-height:18rem;overflow:auto;scrollbar-gutter:stable;padding:10px 12px;background:#0b1728;border:1px solid var(--line);border-radius:8px}
+canvas{display:block;width:100%;background:#020b16;border:1px solid #45545f;border-radius:8px;margin-top:8px}
+.days{display:flex;gap:8px;margin-top:10px}.day{flex:1;background:#0b1728;border-radius:10px;padding:10px;font-size:13px}
+#message{min-height:22px;color:var(--green);margin-top:8px}
+@media(max-width:800px){.hero,.cols,.ports{grid-template-columns:1fr 1fr}.hero{grid-template-columns:1fr}.hero .big{font-size:44px}}
+@media(max-width:650px){#settings>.cols{grid-template-columns:minmax(0,1fr)}#settings .row>*{min-width:0}}
+#chargeAlarm{width:min(460px,90vw);max-height:85vh;color:var(--ink);background:#151f2d;border:1px solid #fa846e;border-radius:16px;padding:22px;overflow:auto}
+#chargeAlarm::backdrop{background:#03091099}
+#chargeAlarm h2{color:#ff997e}
+#chargeAlarm form{text-align:right;margin-top:16px}
+#logHint.error{color:#ff997e}
+</style>
+</head>
+<body>
+<main class="shell">
+<header class="top">
+  <div class="brand"><div class="logo">ϟ</div><div><strong>POWERHUB</strong><small>SMART DESKTOP CHARGER</small></div></div>
+  <div class="state" id="connection"><i class="dot"></i> 连接中…</div>
+</header>
+<nav class="nav">
+  <button class="on" onclick="show('home',this)">总览</button>
+  <button onclick="show('settings',this)">设置</button>
+  <button onclick="show('diagnostics',this)">芯片诊断</button>
+  <button onclick="show('device',this)">设备</button>
+</nav>
+<section id="home">
+  <div class="hero">
+    <div><div class="muted">实时总输出</div><div class="big"><span id="total">--</span> <small>W</small></div><div class="state"><i class="dot"></i> <span id="active">0</span>/4 路有读数</div></div>
+  </div>
+  <div class="ports" id="ports"></div>
+  <div class="card">
+    <h2>充电曲线</h2>
+    <p class="muted">最近三分钟，每秒一个点。</p>
+    <canvas id="curve" width="1040" height="180"></canvas>
+    <div class="sub"><span style="color:#32d9e9">总功率</span> · <span style="color:#57e3ac">C1</span> · <span style="color:#ffbf69">A1</span> · <span style="color:#8ab4ff">C2</span> · <span style="color:#ff8f8f">A2</span></div>
+  </div>
+</section>
+<section id="settings" hidden>
+  <div class="cols">
+  <div>
+  <div class="card">
+    <h2>无线局域网</h2>
+    <p class="notice">设备使用 2.4GHz Wi-Fi，最多记住 5 个。开机和断线后自动连接已记住的网络，多个时优先信号最好的一个。点选列表只填入名称，按保存后才会切换。已记住的网络密码可以留空，沿用设备里保存的密码。</p>
+    <label>附近的 Wi-Fi</label><select id="nearby" size="6" onchange="if(this.value)ssid.value=this.value"></select>
+    <button onclick="scanWifi()">扫描附近 Wi-Fi</button>
+    <label>已记住的 Wi-Fi</label><select id="savedWifi" size="5" onchange="if(this.value)ssid.value=this.value"></select>
+    <label>附近的蓝牙</label><select id="bleList" size="5"></select>
+    <button onclick="scanBle()">扫描附近蓝牙</button>
+    <label>Wi-Fi 名称</label><input id="ssid" autocomplete="off" maxlength="32">
+    <label>Wi-Fi 密码</label><input id="password" type="password" autocomplete="new-password" maxlength="63" placeholder="已记住的网络可留空">
+    <button class="primary" onclick="saveWifi()">保存并连接</button>
+    <p class="notice" id="wifiFail"></p>
+  </div>
+  </div>
+  <div>
+  <div class="card">
+    <h2>本地天气</h2>
+    <div id="weather">等待网络和校时</div>
+    <div id="days" class="days"></div>
+    <p class="muted">天气数据：中国天气网</p>
+    <button onclick="window.command({refreshWeather:true})">更新天气</button>
+    <h2>位置</h2>
+    <p class="notice">默认按公网 IP 自适应定位，天气描述为中文。自定义可只填城市；也可同时填写经纬度和时区。</p>
+    <label>定位方式</label>
+    <select id="locMode"><option value="auto">自适应（公网 IP）</option><option value="custom">自定义位置</option></select>
+    <label>城市</label><input id="locCity" maxlength="24" placeholder="例如 珠海">
+    <div class="row"><div><label>纬度</label><input id="locLat" inputmode="decimal" placeholder="可留空"></div><div><label>经度</label><input id="locLon" inputmode="decimal" placeholder="可留空"></div></div>
+    <label>时区</label><input id="locZone" placeholder="Asia/Shanghai，只填城市时可留空">
+    <button class="primary" onclick="saveLocation()">保存位置</button>
+    <h2>显示</h2>
+    <label>亮度 <span id="brightValue">35</span>%</label>
+    <input id="bright" type="range" min="0" max="100" value="35" oninput="brightValue.textContent=this.value">
+    <label>皮肤</label>
+    <select id="skin"><option value="0">经典黑</option><option value="1">冰蓝</option><option value="2">暖金</option><option value="3">自定义图片</option></select>
+    <label>总功率刻度（W）</label><input id="maxPower" type="number" min="1" max="1000" value="300">
+    <label>低于 0.05A 后清零延时（秒）</label><input id="timeout" type="number" min="0" max="3600" value="3">
+    <label><input id="night" type="checkbox"> 夜间模式</label>
+    <label><input id="tips" type="checkbox" checked> 显示 AI 提示</label>
+    <div class="row"><div><label>开始</label><input id="start" type="time" value="22:00"></div><div><label>结束</label><input id="stop" type="time" value="07:00"></div></div>
+    <label>夜间亮度（%）</label><input id="nightBright" type="number" min="0" max="100" value="8">
+    <button class="primary" onclick="saveDisplay()">保存设置</button>
+  </div>
+  </div>
+  </div>
+  <div class="card">
+    <h2>风扇</h2>
+    <p class="notice" id="fanState">等待设备状态</p>
+    <div class="charge-grid">
+      <label>四口总功率（W）<input id="fanWatts" type="number" min="10" max="270" step="1" value="80"></label>
+      <label>SW3566 芯温（°C）<input id="fanSw" type="number" min="30" max="95" step="1" value="60"></label>
+      <label>ESP32 芯温（°C）<input id="fanEsp" type="number" min="30" max="95" step="1" value="70"></label>
+    </div>
+    <p class="sub">任一条件达到就启动。回落 5 W 或 5°C 后，再延时 10 秒关停。继电器只有开关，没有转速。</p>
+    <div class="charge-actions">
+      <button class="primary" type="button" id="saveFanButton">保存启动条件</button>
+      <button type="button" id="fanTestOn">测试 5 秒</button>
+      <button type="button" id="fanTestOff">结束测试</button>
+    </div>
+  </div>
+  <details class="card">
+    <summary class="charge-summary">高级充电 · 分组限流</summary>
+    <p class="muted">保存后只需拔下修改组的负载。芯片确认后再接入，实际电流由设备、协议和线材决定。</p>
+    <fieldset id="chargeFields" class="charge-fields" disabled>
+      <fieldset class="charge-group" id="chargeShared">
+        <legend>C1 / A1 · 共用 140 W</legend>
+        <div class="charge-grid">
+          <label>C1 双口限流（A）<select id="dualC1Ma"></select></label>
+          <label>A1 双口限流（A）<select id="dualA1Ma"></select></label>
+        </div>
+        <div class="sub">双口限流仅在同时接入时生效。28 V EPR 已关闭，固定 20 V 最高 5 A。</div>
+        <div id="sharedRead" class="sub"></div>
+        <fieldset class="charge-group" id="chargePdFields">
+          <legend>C1 · PD 固定档与 PPS 电流上限（A）</legend>
+          <div class="charge-grid" id="pdCurrents"></div>
+          <div class="sub">每档 0.05 A。5～15 V 最高 3 A，20 V 和 PPS 最高 5 A。只对已勾选的档位生效。</div>
+          <div class="charge-checks" id="chargeProfiles"></div>
+          <label for="chargePdVersion">PD 版本参数</label>
+          <select id="chargePdVersion"><option value="8">5 V PPS 兼容（8）</option><option value="6">芯片默认（6）</option></select>
+        </fieldset>
+        <div class="charge-checks" id="chargeProtocols"></div>
+        <div class="sub">VOOC 相关协议取决于芯片子型号。</div>
+      </fieldset>
+      <fieldset class="charge-group">
+        <legend>C2、A2 · 各 65 W</legend>
+        <div class="charge-grid">
+          <label>C2 · 20 V 等效电流（A）<input id="c2MaxW" type="number" min="0.6" max="3.25" step="0.05" required><small id="c2Read"></small></label>
+          <label>A2 · 20 V 等效电流（A）<input id="a2MaxW" type="number" min="0.6" max="3.25" step="0.05" required><small id="a2Read"></small></label>
+        </div>
+        <div class="sub">每路按 20 V 换算为 12～65 W 功率上限，每档 1 W。实际限流随协议和电压变化。低压 SCP 除外。</div>
+      </fieldset>
+      <div class="charge-actions">
+        <button class="primary" type="button" id="saveChargeButton">保存充电设置</button>
+        <button type="button" id="resetChargeButton">恢复默认值</button>
+      </div>
+    </fieldset>
+    <p class="notice" id="chargeState" role="status">等待设备状态</p>
+  </details>
+</section>
+<section id="diagnostics" hidden>
+  <div class="card">
+    <h2>芯片诊断 · C1 / A1</h2>
+    <p class="muted">ESP32 通过 I²C 读取 SW3566。保护标志可能锁存。</p>
+    <p class="notice" id="diagStatus">等待设备状态</p>
+    <pre class="diag-text" id="diagSummary" hidden></pre>
+    <pre class="diag-text muted" id="sysHealth" hidden></pre>
+  </div>
+  <div class="card">
+    <h2 id="logTitle">充电日志</h2>
+    <p class="muted" id="logHint">等待设备状态</p>
+    <pre class="diag-text diag-events" id="logEntries" aria-labelledby="logTitle" tabindex="0">暂无记录</pre>
+    <button onclick="window.command({saveChargeLog:true}).then(ok=>{if(ok)poll()})">保存当前读数</button>
+    <button onclick="window.command({setPage:{value:4}}).then(ok=>{if(ok)$('page').value=4})">在液晶上查看</button>
+  </div>
+  <div class="card">
+    <h2 id="diagEventsLabel">最近状态变化</h2>
+    <p class="muted">按上电后的时间记录，最新在前，重启后清空。</p>
+    <pre class="diag-text diag-events" id="diagEvents" aria-labelledby="diagEventsLabel" tabindex="0">暂无记录</pre>
+  </div>
+</section>
+<section id="device" hidden>
+  <div class="card">
+    <h2>设备屏幕</h2>
+    <label>页面</label>
+    <select id="page"><option value="0">自动轮播</option><option value="1">充电数据</option><option value="2">桌面时钟</option><option value="3">本地天气</option><option value="4">充电日志</option></select>
+    <canvas id="screen" width="428" height="142"></canvas>
+    <button class="primary" onclick="window.command({setPage:{value:+page.value}})">切换页面</button>
+    <button onclick="loadScreen()">刷新屏幕</button>
+    <h2>背景图片</h2>
+    <select id="imageKind"><option value="1">时钟背景</option><option value="2">充电背景</option><option value="0">开机背景</option></select>
+    <input type="file" id="image" accept="image/*">
+    <button onclick="uploadImage()">上传背景</button>
+    <p class="notice">图片会裁成 428×142。选择“自定义图片”皮肤后显示。</p>
+  </div>
+  <div class="card">
+    <h2>固件升级</h2>
+    <p class="notice">选择本项目的应用固件 holo_weather_station.bin。升级不会擦除已保存的 Wi-Fi 和设置。</p>
+    <input id="firmware" type="file" accept=".bin">
+    <button class="primary" onclick="uploadFirmware()">上传固件</button>
+    <progress id="otaProgress" max="100" value="0" style="width:100%;margin-top:12px"></progress>
+  </div>
+</section>
+<div id="message" role="status"></div>
+<dialog id="chargeAlarm" aria-labelledby="alarmTitle" role="alertdialog">
+  <h2 id="alarmTitle">充电异常提醒</h2>
+  <pre id="alarmText" class="diag-text"></pre>
+  <form method="dialog"><button class="primary" autofocus>知道了</button></form>
+</dialog>
+</main>
 <script>
-let initialized=false;const names=['A1','C1','C2','C3'];const $=id=>document.getElementById(id);for(const name of names){let p=document.createElement('div');p.className='port';p.id='port_'+name;p.innerHTML='<b>'+name+'</b><div class=power>-- W</div><div class=muted>-- V · -- A</div><small>--</small><div class=muted style=margin-top:8px>--mAh · --Wh</div>';$('ports').append(p)}
+let initialized=false;
+const names=['C1','A1','C2','A2'];
+const captions={C1:'USB-C · SW3566',A1:'USB-A · SW3566',C2:'USB-C · SW3526',A2:'USB-A · SW3526'};
+const $=id=>document.getElementById(id);
+for(const name of names){
+  const el=document.createElement('div');
+  el.className='port';
+  el.id='port_'+name;
+  el.innerHTML='<b>'+name+'</b><div class=sub>'+captions[name]+'</div><div class=w>-- <small>W</small></div><div class=sub>-- V · -- A</div><div class=sub>--</div><div class=sub>-- mAh · -- Wh</div>';
+  $('ports').append(el);
+}
+function show(id,btn){for(const s of ['home','settings','diagnostics','device'])$(s).hidden=s!==id;document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('on',b===btn));if(id==='device')loadScreen()}
 function say(s){$('message').textContent=s}
 function explain(code){return {ESP_ERR_NOT_FOUND:'这个 Wi-Fi 还没有保存过密码，请填写至少 8 位；开放网络可留空',ESP_ERR_INVALID_ARG:'参数无效：请检查 Wi-Fi 名称、密码长度，或城市、经纬度和时区',ESP_ERR_TIMEOUT:'扫描超时，请再试一次'}[code]||code||'设置失败'}
-async function command(data){try{let r=await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});let j=await r.json();if(!r.ok)throw Error(explain(j.error));say('已保存');return true}catch(e){say(e.message);return false}}
-async function saveWifi(){let body={ssid:ssid.value,psw:password.value};let kept=!password.value;if(await command({setWiFi:body})){password.value='';say(kept?'已按这个名称记住的密码重新连接':'已保存。设备最多记住 5 个 Wi-Fi，并自动连接信号最好的一个')}}
+async function command(data,quiet){try{const r=await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});const j=await r.json();if(!r.ok)throw Error(explain(j.error));if(!quiet)say('已保存');return true}catch(e){say(e.message);return false}}
+async function saveWifi(){const kept=!password.value;if(await command({setWiFi:{ssid:ssid.value,psw:password.value}})){password.value='';say(kept?'已按这个名称记住的密码重新连接':'已保存。设备最多记住 5 个 Wi-Fi，并自动连接信号最好的一个')}}
 async function scanWifi(){say('正在扫描附近的 2.4GHz Wi-Fi…');if(await command({scanWiFi:true})){await poll();say('请点选一个 Wi-Fi，再输入密码保存')}}
 async function scanBle(){say('正在扫描附近蓝牙…');if(await command({scanBle:true})){await poll();say('蓝牙列表已更新')}}
-function signalText(item){let pct=item.signal!=null?item.signal:Math.max(0,Math.min(100,Math.round((item.rssi+100)*2)));return pct+'%  '+item.rssi+' dBm'}
+function signalText(item){const pct=item.signal!=null?item.signal:Math.max(0,Math.min(100,Math.round((item.rssi+100)*2)));return pct+'%  '+item.rssi+' dBm'}
 function fillWifiList(id,rows){const el=$(id);if(document.activeElement===el)return;const cur=el.value;el.replaceChildren();for(const row of rows){const o=document.createElement('option');o.value=row.ssid;o.textContent=row.label;el.append(o)}if(cur)el.value=cur}
-async function saveLocation(){let mode=locMode.value,data={mode};if(mode==='custom'){data.city=locCity.value.trim();if(locLat.value!==''||locLon.value!==''||locZone.value.trim()){data.latitude=+locLat.value;data.longitude=+locLon.value;data.timezone=locZone.value.trim()}}if(await command({setLocation:data}))say(mode==='auto'?'已改为按公网 IP 自适应定位':'已保存自定义位置')}
-const hhmm=v=>+v.replace(':','');function saveDisplay(){return command({setBright:{value:+$('bright').value},setSkinKind:{value:+$('skin').value},setMaxPower:{value:+$('maxPower').value},setTimeOut:{value:+$('timeout').value},setNight:{nightModeIsOn:$('night').checked,nightBright:+$('nightBright').value,startTime:hhmm($('start').value),stopTime:hhmm($('stop').value)}})}
+async function saveLocation(){const mode=locMode.value,data={mode};if(mode==='custom'){data.city=locCity.value.trim();if(locLat.value!==''||locLon.value!==''||locZone.value.trim()){data.latitude=+locLat.value;data.longitude=+locLon.value;data.timezone=locZone.value.trim()}}if(await command({setLocation:data}))say(mode==='auto'?'已改为按公网 IP 自适应定位':'已保存自定义位置')}
+const hhmm=v=>+v.replace(':','');
+function saveDisplay(){return command({setBright:{value:+$('bright').value},setSkinKind:{value:+$('skin').value},setMaxPower:{value:+$('maxPower').value},setTimeOut:{value:+$('timeout').value},setTips:{value:$('tips').checked?1:0},setNight:{nightModeIsOn:$('night').checked,nightBright:+$('nightBright').value,startTime:hhmm($('start').value),stopTime:hhmm($('stop').value)}})}
+const chargeDefaults = {protocols:255,legacy:254,pdProfiles:254,pdVersion:8,
+  pd5vMa:3000,pd9vMa:3000,pd12vMa:3000,pd15vMa:3000,pd20vMa:5000,
+  pps0Ma:3000,pps1Ma:3000,pps2Ma:5000,dualC1Ma:3000,dualA1Ma:3000,c2MaxW:65,a2MaxW:65};
+const pdInputs = [['pd5vMa','5 V',3],['pd9vMa','9 V',3],['pd12vMa','12 V',3],['pd15vMa','15 V',3],
+  ['pd20vMa','20 V',5],['pps0Ma','PPS 0',5],['pps1Ma','PPS 1',5],['pps2Ma','PPS 2',5]];
+const dualKeys = ['dualC1Ma','dualA1Ma'];
+const auxPorts = ['C2','A2'];
+for (const [key,title,max] of pdInputs) {
+  const label = document.createElement('label');
+  const input = document.createElement('input');
+  Object.assign(input,{type:'number',id:key,min:0.5,max,step:0.05,required:true});
+  label.append(title,input);
+  $('pdCurrents').append(label);
+}
+for (const key of dualKeys)
+  for (const ma of [1500,2000,2400,3000]) $(key).add(new Option((ma/1000).toFixed(2),ma));
+const chargeOptions = [
+  ['protocols',128,'PD'],['protocols',64,'UFCS'],['protocols',32,'QC 2.0'],['protocols',16,'QC 3.0'],
+  ['protocols',8,'QC 3+'],['protocols',4,'FCP'],['protocols',2,'高压 SCP'],['protocols',1,'低压 SCP'],
+  ['legacy',128,'VOOC 1.0'],['legacy',64,'VOOC 4.0'],['legacy',32,'SuperVOOC 2.0'],
+  ['legacy',16,'SFCP'],['legacy',8,'TFCP'],['legacy',4,'AFC'],['legacy',2,'PE'],
+  ['pdProfiles',128,'固定 9 V'],['pdProfiles',64,'固定 12 V'],['pdProfiles',32,'固定 15 V'],
+  ['pdProfiles',16,'固定 20 V'],['pdProfiles',8,'PPS 0'],['pdProfiles',4,'PPS 1'],['pdProfiles',2,'PPS 2']
+];
+let chargeError = '';
+let chargeDirty = false;
+let chargeSending = false;
+let chargeAvailable = false;
+let chargeLast = null;
+const chargeChecks = chargeOptions.map(([field,mask,text]) => {
+  const label = document.createElement('label');
+  const input = document.createElement('input');
+  input.type = 'checkbox';
+  label.append(input, document.createTextNode(text));
+  $(field === 'pdProfiles' ? 'chargeProfiles' : 'chargeProtocols').append(label);
+  return {field, mask, input};
+});
+const pdCheckbox = chargeChecks.find(item => item.field === 'protocols' && item.mask === 128).input;
+function displayChargeValues(values) {
+  chargeChecks.forEach(({field,mask,input}) => { input.checked = Boolean(values[field] & mask); });
+  for (const [key] of pdInputs) $(key).value = (values[key]/1000).toFixed(2);
+  for (const key of dualKeys) $(key).value = values[key];
+  for (const name of auxPorts) {
+    const key = name.toLowerCase()+'MaxW';
+    $(key).value = (values[key]/20).toFixed(2);
+  }
+  $('chargePdVersion').value = values.pdVersion;
+  $('chargePdFields').disabled = !pdCheckbox.checked;
+}
+const applyLabels = ['等待应用','请拔下负载','芯片已确认','应用失败，可重新保存','已写入，等待重新协商'];
+let chargePorts = {};
+function showChargeState(values, ports = chargePorts) {
+  chargePorts = ports;
+  chargeLast = values;
+  const supported = values?.pd20vMa != null;
+  chargeAvailable = supported && (values.available || auxPorts.some(name => values[name]?.available || values[name]?.presetOnly));
+  $('chargeFields').disabled = !chargeAvailable || chargeSending;
+  $('chargeShared').disabled = !values?.available;
+  if (supported && !chargeDirty && !chargeSending) displayChargeValues(values);
+  $('sharedRead').textContent = values?.available ? applyLabels[values.apply] : '未检测到可配置芯片';
+  for (const name of auxPorts) {
+    const id = name.toLowerCase();
+    const info = values?.[name];
+    const input = $(id+'MaxW');
+    input.disabled = !info?.available && !info?.presetOnly;
+    const limit = ports[name]?.L;
+    const target = input.validity.valid ? (input.valueAsNumber*20).toFixed(0)+' W' : '—';
+    const state = chargeDirty && Math.round(input.valueAsNumber*20) !== values?.[id+'MaxW']
+      ? '未保存' : applyLabels[info?.apply];
+    const actual = limit>=0 ? ' · 芯片限流 '+limit.toFixed(2)+' A' : '';
+    $(id+'Read').textContent = info?.presetOnly ? '预设 '+target+actual+' · 仅保存预设，当前芯片未应用'
+      : !info?.available ? '未检测到可配置芯片'+actual
+      : '设定 '+target+' · 回读 '+info.readW+' W'+actual+' · '+state;
+  }
+  $('chargeState').textContent = chargeError || (!values ? '等待设备连接。' : !supported ? '请连接支持分组限流的固件。'
+    : !chargeAvailable ? '等待检测充电芯片。'
+    : chargeSending ? '正在保存…' : chargeDirty ? '有未保存的修改。' : '各组应用状态见对应端口。');
+}
+function editCharge() {
+  chargeError = '';
+  chargeDirty = true;
+  $('chargePdFields').disabled = !pdCheckbox.checked;
+  showChargeState(chargeLast);
+}
+async function saveCharge() {
+  if (!chargeAvailable || chargeSending) return;
+  chargeError = '';
+  const config = {protocols:0,legacy:0,pdProfiles:0,pdVersion:+$('chargePdVersion').value};
+  chargeChecks.forEach(({field,mask,input}) => { if (input.checked) config[field] |= mask; });
+  for (const [key,title,max] of pdInputs) {
+    const ma = $(key).valueAsNumber*1000;
+    if (!Number.isFinite(ma) || ma<500 || ma>max*1000 || Math.abs(ma/50-Math.round(ma/50))>1e-7) {
+      chargeError = title+' 请输入 0.50 至 '+max+'.00 A，每档 0.05 A。';
+      $('chargeState').textContent = chargeError;
+      return;
+    }
+    config[key] = Math.round(ma);
+  }
+  for (const key of dualKeys) config[key] = +$(key).value;
+  if (!chargeLast.available)
+    for (const key of Object.keys(config)) config[key] = chargeLast[key];
+  for (const name of auxPorts) {
+    const key = name.toLowerCase()+'MaxW';
+    if (!chargeLast[name]?.available && !chargeLast[name]?.presetOnly) continue;
+    if (!$(key).validity.valid) {
+      chargeError = name+' 请输入 0.60 至 3.25 A，每档 0.05 A。';
+      $('chargeState').textContent = chargeError;
+      return;
+    }
+    config[key] = Math.round($(key).valueAsNumber*20);
+  }
+  chargeSending = true;
+  showChargeState(chargeLast);
+  const ok = await command({setChargeAdvanced:config});
+  chargeSending = false;
+  if (ok) {
+    chargeDirty = false;
+    await poll();
+  } else {
+    showChargeState(chargeLast);
+    chargeError = $('message').textContent;
+    $('chargeState').textContent = chargeError;
+  }
+}
+displayChargeValues(chargeDefaults);
+$('chargeFields').addEventListener('input',editCharge);
+$('saveChargeButton').addEventListener('click',saveCharge);
+$('resetChargeButton').addEventListener('click',() => { displayChargeValues(chargeDefaults); editCharge(); });
+let lastChargeAlarm = '';
+function showChargeLog(diag) {
+  const hint = $('logHint'), history = $('logEntries');
+  hint.classList.toggle('error', !!diag?.logError);
+  hint.textContent = !diag?.history ? '当前固件未提供掉电日志。' : diag.logError
+    ? '存储异常，部分记录可能无法在重启后恢复。'
+    : '最近 8 条，断电保留。高压结束也可能是正常拔线。';
+  const text = diag?.history?.join('\n\n') || '暂无记录';
+  if (history.textContent !== text) history.textContent = text;
+  if (!diag?.alert || !diag.alertId || lastChargeAlarm === diag.alertId) return;
+  lastChargeAlarm = diag.alertId;
+  $('alarmText').textContent = diag.alert;
+  if (!$('chargeAlarm').open) $('chargeAlarm').showModal();
+}
+function showChargeDiagnostics(diag, disconnected = false) {
+  const summary = $('diagSummary');
+  summary.hidden = disconnected || !diag?.summary?.length;
+  $('diagStatus').textContent = disconnected ? '设备连接中断。下方保留上次收到的记录。'
+    : diag?.status || '当前固件未提供芯片诊断。';
+  if (disconnected) return;
+  showChargeLog(diag);
+  summary.textContent = diag?.summary?.join('\n') || '';
+  const events = $('diagEvents');
+  const text = diag?.events?.join('\n\n') || '暂无记录';
+  if (events.textContent !== text) {
+    events.textContent = text;
+  }
+}
 const time=v=>String(Math.floor(v/100)).padStart(2,'0')+':'+String(v%100).padStart(2,'0');
-async function poll(){try{let r=await fetch('/api/status',{cache:'no-store'});if(!r.ok)throw Error('设备连接中断');let j=await r.json();$('connection').textContent=(j.config.wifiState===2?'Wi-Fi 已连接 · '+(j.ssid?j.ssid+' · ':'')+j.ip+(j.wifiSignal!=null?' · '+j.wifiSignal+'% '+j.wifiRssi+' dBm':''):'等待 Wi-Fi 配网'+(j.ssid?' · '+j.ssid:''))+(j.wifiFail?' · '+j.wifiFail:'')+' · '+j.config.Ver+(j.apSsid?' · 热点 '+j.apSsid:'');$('wifiFail').textContent=j.wifiFail||'';if(j.wifiSaved){let scan=j.wifiScan||[];fillWifiList('savedWifi',j.wifiSaved.map(s=>{let hit=scan.find(a=>a.ssid===s);return {ssid:s,label:hit?s+'  '+signalText(hit):s}}))}if(j.wifiScan)fillWifiList('nearby',j.wifiScan.map(a=>({ssid:a.ssid,label:a.ssid+'  '+signalText(a)+(a.open?'  开放':'')})));if(j.bleScan)fillWifiList('bleList',j.bleScan.map(b=>({ssid:b.addr,label:(b.name||b.addr)+'  '+signalText(b)})));for(const name of names){let p=j[name],el=$('port_'+name);el.children[1].textContent=p.valid?p.P.toFixed(1)+' W':'-- W';el.children[2].textContent=p.valid?p.V.toFixed(2)+' V · '+p.I.toFixed(3)+' A':'传感器无数据';el.children[3].textContent=String(Math.floor(p.T/3600)).padStart(2,'0')+':'+String(Math.floor(p.T/60)%60).padStart(2,'0')+':'+String(p.T%60).padStart(2,'0');el.children[4].textContent=p.valid?((p.mAh||0).toFixed(0)+' mAh · '+(p.Wh||0).toFixed(2)+' Wh'):'累计电量 --'}let w=j.weather;$('days').replaceChildren();if(w?.valid){$('weather').textContent=(w.city||'本地')+' · '+w.temperature.toFixed(1)+'℃ · '+w.condition+(w.stale?'（缓存）':'')+' · 湿度 '+(w.humidity<0?'--':w.humidity+'%')+' · 风 '+w.wind.toFixed(0)+' km/h';w.days.forEach((d,i)=>{let el=document.createElement('div');el.className='day';el.textContent=['今天','明天','后天'][i]+' '+d.min.toFixed(0)+'～'+d.max.toFixed(0)+'℃ · 降雨 '+(d.rain<0?'--':d.rain+'%');$('days').append(el)})}else $('weather').textContent=w?.state===6?'正在根据公网 IP 定位':w?.state===2?'等待网络校时':'等待天气数据';if(w&&!initialized){locMode.value=w.autoLocation?'auto':'custom';if(w.city&&w.city!=='IP定位')locCity.value=w.city;if(w.timezone)locZone.value=w.timezone;if(w.latitude||w.longitude){locLat.value=w.latitude;locLon.value=w.longitude}}if(!initialized){let c=j.config;$('bright').value=c.bright;$('brightValue').textContent=c.bright;$('skin').value=c.imgState;$('maxPower').value=c.maxPower;$('timeout').value=c.timeOut;$('night').checked=c.nightModeIsOn;$('nightBright').value=c.nightBright;$('start').value=time(c.startTime);$('stop').value=time(c.stopTime);$('page').value=c.page;initialized=true}}catch(e){$('connection').textContent=e.message}}
-async function loadScreen(){try{let r=await fetch('/api/frame',{cache:'no-store'});if(!r.ok)return;let b=new Uint8Array(await r.arrayBuffer());if(b.length!==284*76*2)return;let ctx=$('screen').getContext('2d'),im=ctx.createImageData(284,76);for(let i=0;i<284*76;i++){let v=(b[i*2]<<8)|b[i*2+1];im.data[i*4]=Math.round(((v>>11)&31)*255/31);im.data[i*4+1]=Math.round(((v>>5)&63)*255/63);im.data[i*4+2]=Math.round((v&31)*255/31);im.data[i*4+3]=255}ctx.putImageData(im,0,0)}catch(e){}}
-async function uploadImage(){const f=$('image').files[0];if(!f)return say('请先选择图片');try{const bitmap=await createImageBitmap(f),canvas=document.createElement('canvas');canvas.width=284;canvas.height=76;const ctx=canvas.getContext('2d'),scale=Math.max(284/bitmap.width,76/bitmap.height);ctx.drawImage(bitmap,(284-bitmap.width*scale)/2,(76-bitmap.height*scale)/2,bitmap.width*scale,bitmap.height*scale);bitmap.close();let base64=canvas.toDataURL('image/jpeg',.65).split(',')[1];if(base64.length>16384)throw Error('图片过于复杂，请改用较简单背景');const chunks=Math.ceil(base64.length/256);for(let i=0;i<chunks;i++){let ok=await command({setImage:{type:+$('imageKind').value,totalPackets:chunks,number:i+1,size:base64.length,value:base64.slice(i*256,(i+1)*256)}});if(!ok)return;say('上传图片 '+Math.round((i+1)*100/chunks)+'%')}await command({setSkinKind:{value:3}});say('背景已保存');initialized=false}catch(e){say(e.message)}}
-function uploadFirmware(){let f=$('firmware').files[0];if(!f)return say('请先选择应用固件');let x=new XMLHttpRequest();x.open('POST','/api/ota');x.upload.onprogress=e=>{if(e.lengthComputable)$('otaProgress').value=e.loaded*100/e.total};x.onload=()=>say(x.status===200?'升级完成，设备正在重启':'升级失败：请使用本项目应用固件');x.onerror=()=>say('连接中断，请检查设备重启情况');x.send(f);say('正在上传固件…')}
-poll();loadScreen();setInterval(poll,2500);setInterval(loadScreen,10000);
-</script></body></html>
+function clock(t){t=t||0;return String(Math.floor(t/3600)).padStart(2,'0')+':'+String(Math.floor(t/60)%60).padStart(2,'0')+':'+String(t%60).padStart(2,'0')}
+function showHealth(j) {
+  const lines = [];
+  if (j?.wifiTxMaxDbm != null) {
+    const wifi = [];
+    if (j.wifiChannel) wifi.push('信道 '+j.wifiChannel);
+    if (j.wifiBandwidthMHz != null) wifi.push(j.wifiBandwidthMHz+' MHz');
+    if (j.wifiRssi != null) wifi.push(j.wifiRssi+' dBm');
+    wifi.push('发射上限 '+j.wifiTxMaxDbm+' dBm');
+    if (j.wifiPowerSave != null) wifi.push('省电'+(j.wifiPowerSave?'开':'关'));
+    if (j.wifiDisconnects != null) wifi.push('本次上电断连 '+j.wifiDisconnects+' 次');
+    if (j.wifiLastReason) {
+      const reason = j.wifiLastReason;
+      wifi.push('上次原因码 '+reason+([15,204].includes(reason)?'（握手超时）':''));
+    }
+    lines.push('Wi-Fi · '+wifi.join(' · '));
+  }
+  if (j?.largestHeap != null && j?.minHeap != null && j?.freeHeap != null) {
+    const kb = bytes => (bytes/1024).toFixed(1)+' KiB';
+    lines.push('堆内存 · 可用 '+kb(j.freeHeap)+' · 最大连续块 '+kb(j.largestHeap)+' · 最低可用 '+kb(j.minHeap));
+    if (j.minStack != null) lines.push('网页任务 · 最小剩余栈 '+kb(j.minStack));
+  }
+  $('sysHealth').hidden = !lines.length;
+  $('sysHealth').textContent = lines.join('\n');
+}
+let polling = false;
+async function poll(){
+  if (polling) return;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 6500);
+  polling = true;
+  try{
+  const r=await fetch('/api/status',{cache:'no-store',signal:controller.signal});
+  if(!r.ok)throw Error('设备连接中断');
+  const j=await r.json();
+  const online=j.config.wifiState===2;
+  const hint=(online?'Wi-Fi 已连接 · '+(j.ssid?j.ssid+' · ':'')+j.ip+(j.wifiSignal!=null?' · '+j.wifiSignal+'% '+j.wifiRssi+' dBm':''):'等待 Wi-Fi 配网'+(j.ssid?' · '+j.ssid:''))+(j.wifiFail?' · '+j.wifiFail:'')+' · '+j.config.Ver+(j.apSsid?' · 热点 '+j.apSsid:'');
+  const dot=document.createElement('i');
+  dot.className='dot';
+  $('connection').replaceChildren(dot,document.createTextNode(' '+hint));
+  showHealth(j);
+  $('wifiFail').textContent=j.wifiFail||'';
+  if(j.wifiSaved){const scan=j.wifiScan||[];fillWifiList('savedWifi',j.wifiSaved.map(s=>{const hit=scan.find(a=>a.ssid===s);return {ssid:s,label:hit?s+'  '+signalText(hit):s}}))}
+  if(j.wifiScan)fillWifiList('nearby',j.wifiScan.map(a=>({ssid:a.ssid,label:a.ssid+'  '+signalText(a)+(a.open?'  开放':'')})));
+  if(j.bleScan)fillWifiList('bleList',j.bleScan.map(b=>({ssid:b.addr,label:(b.name||b.addr)+'  '+signalText(b)})));
+  let total=0,active=0;
+  for(const name of names){const p=j[name]||{},el=$('port_'+name),ok=!!p.valid;if(ok){total+=p.P;active++}const cap=ok&&p.L>=0&&p.V>1?p.V*p.L:-1;el.children[2].innerHTML=(ok?(cap>=0?p.P.toFixed(1)+' / '+cap.toFixed(1):p.P.toFixed(1)):'--')+' <small>W</small>';el.children[3].textContent=ok?p.V.toFixed(2)+' V · '+p.I.toFixed(2)+(p.L>=0?' / '+Number(p.L).toFixed(2):'')+' A':(p.S||'未检测');el.children[4].textContent=(p.S?p.S+' · ':'')+clock(p.T);el.children[5].textContent=ok?((p.mAh||0).toFixed(0)+' mAh · '+(p.Wh||0).toFixed(2)+' Wh'):'累计电量 --'}
+  $('total').textContent=active?total.toFixed(1):'--';$('active').textContent=active;
+  const w=j.weather;$('days').replaceChildren();
+  if(w?.valid){$('weather').textContent=(w.city||'本地')+' · '+w.temperature.toFixed(1)+'℃ · '+w.condition+(w.stale?'（缓存）':'')+' · 湿度 '+(w.humidity<0?'--':w.humidity+'%')+' · 风 '+w.wind.toFixed(0)+' km/h';w.days.forEach((d,i)=>{const el=document.createElement('div');el.className='day';el.textContent=['今天','明天','后天'][i]+' '+d.min.toFixed(0)+'～'+d.max.toFixed(0)+'℃ · 降雨 '+(d.rain<0?'--':d.rain+'%');$('days').append(el)})}
+  else $('weather').textContent=w?.state===6?'正在根据公网 IP 定位':w?.state===2?'等待网络校时':'等待天气数据';
+  if(w&&!initialized){locMode.value=w.autoLocation?'auto':'custom';if(w.city&&w.city!=='IP定位')locCity.value=w.city;if(w.timezone)locZone.value=w.timezone;if(w.latitude||w.longitude){locLat.value=w.latitude;locLon.value=w.longitude}}
+  if(!initialized){const c=j.config;$('bright').value=c.bright;$('brightValue').textContent=c.bright;$('skin').value=c.imgState;$('maxPower').value=c.maxPower;$('timeout').value=c.timeOut;$('night').checked=c.nightModeIsOn;$('nightBright').value=c.nightBright;$('start').value=time(c.startTime);$('stop').value=time(c.stopTime);$('page').value=c.page;$('tips').checked=c.tips!==0;initialized=true}
+  showChargeState(j.chargeAdvanced,{C2:j.C2,A2:j.A2});
+  showChargeDiagnostics(j.chargeDiagnostics);
+  showFan(j.fan);
+  pushCurve(j);
+}catch(e){$('connection').textContent=e.message;showHealth(null);showChargeDiagnostics(null,true);showChargeState(null,{})}
+finally{clearTimeout(timeout);polling=false}}
+const curve=[];
+const curveColors=['#32d9e9','#57e3ac','#ffbf69','#8ab4ff','#ff8f8f'];
+function pushCurve(j){
+  const row=[0,0,0,0,0];
+  names.forEach((name,index)=>{
+    const port=j[name]||{};
+    const watts=port.valid?Number(port.P)||0:0;
+    row[index+1]=watts;
+    row[0]+=watts;
+  });
+  curve.push(row);if(curve.length>180)curve.shift();
+  const canvas=$('curve'),ctx=canvas.getContext('2d'),w=canvas.width,h=canvas.height;
+  ctx.clearRect(0,0,w,h);ctx.fillStyle='#071019';ctx.fillRect(0,0,w,h);
+  let max=5;curve.forEach(r=>r.forEach(v=>{if(v>max)max=v}));
+  ctx.strokeStyle='#1d3344';ctx.lineWidth=1;
+  for(let g=1;g<=3;g++){const y=h-16-(g/4)*(h-28);ctx.beginPath();ctx.moveTo(8,y);ctx.lineTo(w-8,y);ctx.stroke()}
+  curveColors.forEach((color,series)=>{
+    ctx.beginPath();ctx.strokeStyle=color;ctx.lineWidth=series?1.5:2.2;
+    curve.forEach((r,i)=>{const x=curve.length<2?8:8+i*(w-16)/(curve.length-1);const y=h-16-(r[series]/max)*(h-28);if(i)ctx.lineTo(x,y);else ctx.moveTo(x,y)});
+    ctx.stroke();
+  });
+  ctx.fillStyle='#8da1b8';ctx.font='12px sans-serif';ctx.fillText(max.toFixed(0)+' W',12,16);
+}
+async function loadScreen(){try{const r=await fetch('/api/frame',{cache:'no-store'});if(!r.ok)return;const b=new Uint8Array(await r.arrayBuffer());if(b.length!==428*142*2)return;const ctx=$('screen').getContext('2d'),im=ctx.createImageData(428,142);for(let i=0;i<428*142;i++){const v=(b[i*2]<<8)|b[i*2+1];im.data[i*4]=Math.round(((v>>11)&31)*255/31);im.data[i*4+1]=Math.round(((v>>5)&63)*255/63);im.data[i*4+2]=Math.round((v&31)*255/31);im.data[i*4+3]=255}ctx.putImageData(im,0,0)}catch(e){}}
+async function uploadImage(){const f=$('image').files[0];if(!f)return say('请先选择图片');try{const bitmap=await createImageBitmap(f),canvas=document.createElement('canvas');canvas.width=428;canvas.height=142;const ctx=canvas.getContext('2d'),scale=Math.max(428/bitmap.width,142/bitmap.height);ctx.drawImage(bitmap,(428-bitmap.width*scale)/2,(142-bitmap.height*scale)/2,bitmap.width*scale,bitmap.height*scale);bitmap.close();let base64=canvas.toDataURL('image/jpeg',.65).split(',')[1];if(base64.length>16384)throw Error('图片过于复杂，请改用较简单背景');const chunks=Math.ceil(base64.length/256);for(let i=0;i<chunks;i++){const ok=await command({setImage:{type:+$('imageKind').value,totalPackets:chunks,number:i+1,size:base64.length,value:base64.slice(i*256,(i+1)*256)}});if(!ok)return;say('上传图片 '+Math.round((i+1)*100/chunks)+'%')}await command({setSkinKind:{value:3}});say('背景已保存');initialized=false}catch(e){say(e.message)}}
+function uploadFirmware(){const f=$('firmware').files[0];if(!f)return say('请先选择应用固件');const x=new XMLHttpRequest();x.open('POST','/api/ota');x.upload.onprogress=e=>{if(e.lengthComputable)$('otaProgress').value=e.loaded*100/e.total};x.onload=()=>say(x.status===200?'升级完成，设备正在重启':'升级失败：请使用本项目应用固件');x.onerror=()=>say('连接中断，请检查设备重启情况');x.send(f);say('正在上传固件…')}
+let fanDirty=false,fanPending=null,fanSent=0;
+for(const id of ['fanWatts','fanSw','fanEsp'])$(id).addEventListener('input',()=>{fanDirty=true;fanPending=null});
+function fanNumber(id,min,max){const n=Number($(id).value);return Number.isInteger(n)&&n>=min&&n<=max?n:null}
+function showFan(fan){
+  const state=$('fanState');
+  if(!fan){state.textContent='当前固件没有风扇状态。';return}
+  const reasons=[];
+  const mask=fan.reason|0;
+  if(mask&1)reasons.push('功率');
+  if(mask&2)reasons.push('SW3566');
+  if(mask&4)reasons.push('ESP32');
+  if(mask&8)reasons.push('延时散热');
+  if(mask&16)reasons.push('短时测试');
+  const temp=v=>v==null||Number(v)<0?'无读数':Number(v).toFixed(1)+'°C';
+  state.textContent=(fan.error?'继电器控制异常':fan.on?'风扇已驱动':'风扇待机')+(reasons.length?' · '+reasons.join(' / '):'')+'\n总输出 '+Number(fan.power||0).toFixed(1)+' W · SW3566 '+temp(fan.die)+' · ESP32 '+temp(fan.esp);
+  if(fanPending&&fan.watts===fanPending[0]&&fan.swC===fanPending[1]&&fan.espC===fanPending[2]){fanPending=null;fanDirty=false;say('阈值已保存。')}
+  else if(fanPending&&Date.now()-fanSent>5000){fanPending=null;say('保存未确认，请重试。')}
+  if(!fanDirty&&!fanPending){$('fanWatts').value=fan.watts;$('fanSw').value=fan.swC;$('fanEsp').value=fan.espC}
+}
+async function saveFan(){
+  const watts=fanNumber('fanWatts',10,270),sw=fanNumber('fanSw',30,95),esp=fanNumber('fanEsp',30,95);
+  if(watts==null||sw==null||esp==null){say('请填写整数，功率 10～270 W，温度 30～95°C。');return}
+  fanPending=[watts,sw,esp];fanSent=Date.now();
+  say('等待设备确认…');
+  if(!(await command({setFan:{watts,swC:sw,espC:esp}},true)))fanPending=null;
+}
+async function fanTest(on){if(await command({fanTest:on}))say(on?'风扇测试 5 秒，到时自动回到温控。':'已结束测试。')}
+$('saveFanButton').onclick=saveFan;
+$('fanTestOn').onclick=()=>fanTest(true);
+$('fanTestOff').onclick=()=>fanTest(false);
+poll();setInterval(poll,1000);setInterval(()=>{if(!$('device').hidden)loadScreen()},10000);
+</script>
+</body>
+</html>

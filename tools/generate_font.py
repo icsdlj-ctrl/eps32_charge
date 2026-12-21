@@ -2,7 +2,7 @@ from pathlib import Path
 from PIL import Image,ImageFont,ImageDraw
 import re,sys
 project=Path(__file__).resolve().parent.parent
-source=(project/'main/ui.c').read_text(encoding='utf8')
+source=''.join((project/'main'/name).read_text(encoding='utf8') for name in ('ui.c','charge_log.c'))
 chars=set(chr(i) for i in range(32,127))|set(chr(i) for i in range(160,256))|set(c for c in source if ord(c)>127)|set('℃周一二三四五六日容量电量充电晴间多云阴雾毛毛雨冻雪阵雷未知缓存联网校时')
 font_path=sys.argv[1]
 styles=[('SMALL',10,500,9,12,chars),('BODY',12,500,11,15,chars),

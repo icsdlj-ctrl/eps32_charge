@@ -2,6 +2,7 @@
 #include "hs_location.h"
 #include "esp_crt_bundle.h"
 #include "esp_http_client.h"
+#include "esp_log.h"
 #include "esp_timer.h"
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
@@ -15,6 +16,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <time.h>
 
 #define POLL_MS 5000
@@ -175,7 +177,7 @@ static void coordinate(char *out, size_t size, int32_t value)
              absolute % 1000000);
 }
 
-static esp_err_t fetch_body(const char *url, size_t limit, char **out, size_t *size)
+static esp_err_t fetch_body(const char *url, size_t limit, const char *referer, char **out, size_t *size)
 {
     response_t response = {.body = malloc(1024), .capacity = 1024, .limit = limit};
     if (!response.body)
@@ -194,6 +196,8 @@ static esp_err_t fetch_body(const char *url, size_t limit, char **out, size_t *s
     esp_http_client_handle_t client = esp_http_client_init(&cfg);
     esp_err_t err = ESP_ERR_NO_MEM;
     if (client) {
+        if (referer)
+            esp_http_client_set_header(client, "Referer", referer);
         err = esp_http_client_perform(client);
         int status = esp_http_client_get_status_code(client);
         if (response.overflow)
@@ -211,8 +215,85 @@ static esp_err_t fetch_body(const char *url, size_t limit, char **out, size_t *s
     return err;
 }
 
+static bool url_encode(char *out, size_t size, const char *in);
+static const struct {
+    const char *key;
+    const char *code;
+} sojson_places[] = {
+    {"guangzhou", "101280101"}, {"shaoguan", "101280201"}, {"shenzhen", "101280601"},
+    {"zhuhai", "101280701"},    {"shantou", "101280501"},  {"foshan", "101280800"},
+    {"jiangmen", "101281101"},  {"zhanjiang", "101281001"}, {"maoming", "101282001"},
+    {"zhaoqing", "101280901"},  {"huizhou", "101280301"},  {"meizhou", "101280401"},
+    {"shanwei", "101282101"},   {"heyuan", "101281201"},   {"yangjiang", "101281801"},
+    {"qingyuan", "101281301"},  {"dongguan", "101281601"}, {"zhongshan", "101281701"},
+    {"chaozhou", "101281501"},  {"jieyang", "101281901"},  {"yunfu", "101281401"},
+    {"beijing", "101010100"},   {"shanghai", "101020100"}, {"tianjin", "101030100"},
+    {"chongqing", "101040100"}, {"hangzhou", "101210101"}, {"nanjing", "101190101"},
+    {"wuhan", "101200101"},     {"chengdu", "101270101"},  {"xian", "101110101"},
+    {"xi'an", "101110101"},     {"广州", "101280101"},     {"珠海", "101280701"},
+    {"深圳", "101280601"},
+};
+static const char *sojson_code(const char *name)
+{
+    char key[48];
+    size_t n = 0;
+    if (!name)
+        return NULL;
+    for (const unsigned char *p = (const unsigned char *)name; *p && n + 1 < sizeof(key); p++)
+        key[n++] = (char)tolower(*p);
+    key[n] = 0;
+    for (size_t i = 0; i < sizeof(sojson_places) / sizeof(sojson_places[0]); i++)
+        if (!strcmp(key, sojson_places[i].key))
+            return sojson_places[i].code;
+    return NULL;
+}
+static esp_err_t fetch_sojson(const char *code, hs_weather_forecast_t *out)
+{
+    char url[128];
+    int len = snprintf(url, sizeof(url), "http://t.weather.sojson.com/api/weather/city/%s", code);
+    if (len < 0 || (size_t)len >= sizeof(url))
+        return ESP_ERR_INVALID_SIZE;
+    char *body = NULL;
+    size_t size = 0;
+    int64_t started = esp_timer_get_time();
+    esp_err_t err = fetch_body(url, HS_WEATHER_JSON_LIMIT, NULL, &body, &size);
+    if (err == ESP_OK && !hs_weather_parse_sojson(body, size, out))
+        err = ESP_ERR_INVALID_RESPONSE;
+    free(body);
+    ESP_LOGI("WEATHER", "sojson %s %lld ms", esp_err_to_name(err),
+             (long long)((esp_timer_get_time() - started) / 1000));
+    return err;
+}
+static esp_err_t fetch_cn(const char *code, hs_weather_forecast_t *out)
+{
+    char forecast_url[96], observe_url[96];
+    int forecast_len = snprintf(forecast_url, sizeof(forecast_url),
+                                "http://d1.weather.com.cn/weixinfc/%s.html", code);
+    int observe_len = snprintf(observe_url, sizeof(observe_url),
+                               "http://d1.weather.com.cn/sk_2d/%s.html", code);
+    if (forecast_len < 0 || observe_len < 0 || (size_t)forecast_len >= sizeof(forecast_url) ||
+        (size_t)observe_len >= sizeof(observe_url))
+        return ESP_ERR_INVALID_SIZE;
+    char *forecast = NULL, *observe = NULL;
+    size_t forecast_size = 0, observe_size = 0;
+    int64_t started = esp_timer_get_time();
+    esp_err_t err = fetch_body(forecast_url, HS_WEATHER_JSON_LIMIT, "http://www.weather.com.cn/",
+                               &forecast, &forecast_size);
+    if (err == ESP_OK)
+        err = fetch_body(observe_url, 4096, "http://www.weather.com.cn/", &observe, &observe_size);
+    if (err == ESP_OK && !hs_weather_parse_cn(forecast, forecast_size, observe, observe_size, out))
+        err = ESP_ERR_INVALID_RESPONSE;
+    free(forecast);
+    free(observe);
+    ESP_LOGI("WEATHER", "weather.com.cn %s %lld ms", esp_err_to_name(err),
+             (long long)((esp_timer_get_time() - started) / 1000));
+    return err;
+}
 static esp_err_t fetch(const hs_weather_config_t *c, hs_weather_forecast_t *out)
 {
+    const char *code = sojson_code(c->city);
+    if (code && (fetch_sojson(code, out) == ESP_OK || fetch_cn(code, out) == ESP_OK))
+        return ESP_OK;
     char latitude[20], longitude[20], zone[192], url[768];
     coordinate(latitude, sizeof(latitude), c->latitude_e6);
     coordinate(longitude, sizeof(longitude), c->longitude_e6);
@@ -236,10 +317,13 @@ static esp_err_t fetch(const hs_weather_config_t *c, hs_weather_forecast_t *out)
         return ESP_ERR_INVALID_SIZE;
     char *body = NULL;
     size_t size = 0;
-    esp_err_t err = fetch_body(url, HS_WEATHER_JSON_LIMIT, &body, &size);
+    int64_t started = esp_timer_get_time();
+    esp_err_t err = fetch_body(url, HS_WEATHER_JSON_LIMIT, NULL, &body, &size);
     if (err == ESP_OK && !hs_weather_parse(body, size, out))
         err = ESP_ERR_INVALID_RESPONSE;
     free(body);
+    ESP_LOGI("WEATHER", "open-meteo %s %lld ms", esp_err_to_name(err),
+             (long long)((esp_timer_get_time() - started) / 1000));
     return err;
 }
 static esp_err_t locate(hs_weather_config_t *cfg, uint32_t revision)
@@ -247,11 +331,13 @@ static esp_err_t locate(hs_weather_config_t *cfg, uint32_t revision)
     char *body = NULL;
     size_t size = 0;
     hs_location_t result;
-    esp_err_t err =
-        fetch_body("https://ipwho.is/?fields=success,city,latitude,longitude,timezone.id&lang=zh",
-                   4096, &body, &size);
-    if (err == ESP_OK && !hs_location_parse(body, size, &result))
+    int64_t started = esp_timer_get_time();
+    esp_err_t err = fetch_body(
+        "http://ip-api.com/json/?fields=status,city,lat,lon,timezone", 4096, NULL, &body, &size);
+    if (err == ESP_OK && !hs_ip_parse(body, size, &result))
         err = ESP_ERR_INVALID_RESPONSE;
+    ESP_LOGI("WEATHER", "ip-api %s %lld ms", esp_err_to_name(err),
+             (long long)((esp_timer_get_time() - started) / 1000));
     free(body);
     if (err != ESP_OK)
         return err;
@@ -314,7 +400,7 @@ static esp_err_t geocode(hs_weather_config_t *cfg, uint32_t revision)
     char *body = NULL;
     size_t size = 0;
     hs_location_t result;
-    esp_err_t err = fetch_body(url, HS_WEATHER_JSON_LIMIT, &body, &size);
+    esp_err_t err = fetch_body(url, HS_WEATHER_JSON_LIMIT, NULL, &body, &size);
     if (err == ESP_OK && !hs_geocode_parse(body, size, &result))
         err = ESP_ERR_INVALID_RESPONSE;
     free(body);

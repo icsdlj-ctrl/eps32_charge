@@ -1,4 +1,8 @@
 #include "station.h"
+#include "status_stream.h"
+#include "esp_heap_caps.h"
+#include "accessories.h"
+#include "charge_diagnostics.h"
 #include "device_storage.h"
 #include "hs_weather.h"
 #include "cJSON.h"
@@ -51,6 +55,8 @@ static wifi_slot_t slots[WIFI_MEMORY];
 static int slot_count;
 static scan_item_t scan_items[SCAN_KEEP];
 static int scan_count;
+static uint32_t wifi_disconnects;
+static int wifi_last_reason;
 static bool scan_busy;
 static bool scan_for_reconnect;
 static int wifi_epoch;
@@ -258,6 +264,11 @@ static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         station_network_state(false, NULL);
         wifi_event_sta_disconnected_t *event = data;
         station_wifi_diag(NULL, event->reason);
+        if (xSemaphoreTake(wifi_lock, portMAX_DELAY) == pdTRUE) {
+            wifi_disconnects++;
+            wifi_last_reason = event->reason;
+            xSemaphoreGive(wifi_lock);
+        }
         ESP_LOGW("NET", "Wi-Fi disconnected reason %u: %s", event->reason,
                  station_wifi_fail(event->reason));
         if (configured) {
@@ -448,119 +459,222 @@ static esp_err_t home(httpd_req_t *req)
     extern const char web_start[] asm("_binary_web_html_start");
     extern const char web_end[] asm("_binary_web_html_end");
     httpd_resp_set_type(req, "text/html; charset=utf-8");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
     return httpd_resp_send(req, web_start, web_end - web_start - 1);
 }
-char *station_status_json(void)
+typedef struct {
+    char saved[WIFI_MEMORY][sizeof(slots[0].ssid)];
+    scan_item_t found[SCAN_KEEP];
+    int saved_count, found_count;
+    uint32_t disconnects;
+    int last_reason;
+    bool valid;
+} wifi_status_t;
+
+static void copy_wifi_status(wifi_status_t *wifi)
 {
-    char station[640];
-    size_t n = station_json(station, sizeof(station));
-    if (!n)
-        return NULL;
-    cJSON *root = cJSON_Parse(station);
-    if (!root)
-        return NULL;
+    if (!wifi_lock || xSemaphoreTake(wifi_lock, pdMS_TO_TICKS(200)) != pdTRUE)
+        return;
+    wifi->saved_count = slot_count;
+    wifi->found_count = scan_count;
+    wifi->disconnects = wifi_disconnects;
+    wifi->last_reason = wifi_last_reason;
+    for (int i = 0; i < slot_count; ++i)
+        memcpy(wifi->saved[i], slots[i].ssid, sizeof(wifi->saved[i]));
+    memcpy(wifi->found, scan_items, scan_count * sizeof(scan_items[0]));
+    wifi->valid = true;
+    xSemaphoreGive(wifi_lock);
+}
+
+static bool write_scans(status_stream_t *out, const wifi_status_t *wifi,
+                        const station_ble_device_t *devices, int count)
+{
+    if (wifi->valid && (!status_number(out, "wifiDisconnects", wifi->disconnects) ||
+                        !status_number(out, "wifiLastReason", wifi->last_reason)))
+        return false;
+    if (!status_array(out, "wifiSaved"))
+        return false;
+    for (int i = 0; i < wifi->saved_count; ++i) {
+        if (!status_text(out, NULL, wifi->saved[i]))
+            return false;
+    }
+    if (!status_end(out) || !status_array(out, "wifiScan"))
+        return false;
+    for (int i = 0; i < wifi->found_count; ++i) {
+        const scan_item_t *item = &wifi->found[i];
+        if (!status_object(out, NULL) || !status_text(out, "ssid", item->ssid) ||
+            !status_number(out, "rssi", item->rssi) ||
+            !status_number(out, "signal", station_signal_percent(item->rssi)) ||
+            !status_bool(out, "open", item->open) || !status_end(out))
+            return false;
+    }
+    if (!status_end(out) || !status_array(out, "bleScan"))
+        return false;
+    for (int i = 0; i < count; ++i) {
+        if (!status_object(out, NULL) || !status_text(out, "name", devices[i].name) ||
+            !status_text(out, "addr", devices[i].addr) ||
+            !status_number(out, "rssi", devices[i].rssi) ||
+            !status_number(out, "signal", station_signal_percent(devices[i].rssi)) ||
+            !status_end(out))
+            return false;
+    }
+    return status_end(out);
+}
+
+static bool add_charge_settings(status_stream_t *out, const station_snapshot_t *s)
+{
+    const station_charge_config_t *config = &s->charge_config;
+    if (!status_object(out, "chargeAdvanced") ||
+        !status_bool(out, "available", s->charge_available) ||
+        !status_number(out, "apply", s->charge_apply) ||
+        !status_number(out, "protocols", config->protocols) ||
+        !status_number(out, "legacy", config->legacy_protocols) ||
+        !status_number(out, "pdProfiles", config->pd_profiles) ||
+        !status_number(out, "pdVersion", config->pd_version) ||
+        !status_number(out, "dualC1Ma", config->dual_ma[DUAL_C1]) ||
+        !status_number(out, "dualA1Ma", config->dual_ma[DUAL_A1]))
+        return false;
+    for (size_t i = 0; i < PD_CURRENT_COUNT; ++i) {
+        if (!status_number(out, station_pd_keys[i], config->pd_ma[i]))
+            return false;
+    }
+    for (size_t i = 0; i < AUX_COUNT; ++i) {
+        if (!status_number(out, station_aux_keys[i], config->max_w[i]) ||
+            !status_object(out, i == AUX_C2 ? "C2" : "A2") ||
+            !status_bool(out, "available", s->aux[i].available) ||
+            !status_number(out, "apply", s->aux[i].apply) ||
+            !status_number(out, "readW", s->aux[i].read_w) ||
+            !status_number(out, "version", s->aux[i].version) ||
+            !status_bool(out, "presetOnly", s->aux[i].preset_only) || !status_end(out))
+            return false;
+    }
+    return status_end(out);
+}
+
+static bool write_weather(status_stream_t *out, const hs_weather_snapshot_t *w)
+{
+    if (!status_object(out, "weather") || !status_bool(out, "valid", w->has_data) ||
+        !status_bool(out, "stale", w->stale) ||
+        !status_text(out, "city", w->config.city[0] ? w->config.city : "IP定位") ||
+        !status_bool(out, "autoLocation", w->config.auto_location) ||
+        !status_text(out, "mode", w->config.auto_location ? "auto" : "custom") ||
+        !status_text(out, "language", "zh") ||
+        !status_number(out, "latitude", w->config.latitude_e6 / 1000000.0) ||
+        !status_number(out, "longitude", w->config.longitude_e6 / 1000000.0))
+        return false;
+    if (w->last_error != ESP_OK && !status_text(out, "error", esp_err_to_name(w->last_error)))
+        return false;
+    if (!status_bool(out, "locationCached", w->location_cached) ||
+        !status_text(out, "timezone", w->config.timezone) ||
+        !status_number(out, "state", w->status))
+        return false;
+    if (!w->has_data)
+        return status_end(out);
+    if (!status_number(out, "temperature", w->forecast.temperature_c) ||
+        !status_text(out, "condition", hs_weather_condition(w->forecast.weather_code)) ||
+        !status_number(out, "humidity", w->forecast.humidity) ||
+        !status_number(out, "wind", w->forecast.wind_kmh) ||
+        !status_number(out, "ageSeconds", w->age_seconds) || !status_array(out, "days"))
+        return false;
+    for (size_t i = 0; i < HS_WEATHER_DAYS; ++i) {
+        const hs_weather_day_t *day = &w->forecast.days[i];
+        if (!status_object(out, NULL) || !status_text(out, "date", day->date) ||
+            !status_number(out, "min", day->minimum_c) ||
+            !status_number(out, "max", day->maximum_c) ||
+            !status_number(out, "rain", day->rain_probability) || !status_end(out))
+            return false;
+    }
+    return status_end(out) && status_end(out);
+}
+
+// 所有扫描和配置锁都在发送首个字节之前释放。快照不与后续日志共用同一栈帧。
+static __attribute__((noinline)) bool write_base(status_stream_t *out)
+{
     station_snapshot_t s;
     station_snapshot(&s);
-    cJSON_AddStringToObject(root, "ip", s.ip);
-    cJSON_AddStringToObject(root, "ssid", s.wifi_ssid);
-    cJSON_AddNumberToObject(root, "wifiReason", s.wifi_reason);
-    if (!s.wifi_connected && s.wifi_reason)
-        cJSON_AddStringToObject(root, "wifiFail", station_wifi_fail(s.wifi_reason));
-    cJSON_AddStringToObject(root, "status", s.status);
-    cJSON_AddBoolToObject(root, "appHeld", station_app_held());
+    enum { BLE_LIST_COUNT = 12U };
+    station_ble_device_t devices[BLE_LIST_COUNT];
+    int count = station_ble_copy(devices, BLE_LIST_COUNT);
+    wifi_status_t wifi = {0};
+    copy_wifi_status(&wifi);
+    hs_weather_snapshot_t weather;
+    bool has_weather = hs_weather_get(&weather) == ESP_OK;
     wifi_config_t ap_now = {0};
-    if (esp_wifi_get_config(WIFI_IF_AP, &ap_now) == ESP_OK) {
-        cJSON_AddStringToObject(root, "apSsid", (const char *)ap_now.ap.ssid);
-        cJSON_AddStringToObject(root, "apPassword", (const char *)ap_now.ap.password);
-    }
-    cJSON *saved = cJSON_AddArrayToObject(root, "wifiSaved");
-    cJSON *found = cJSON_AddArrayToObject(root, "wifiScan");
-    if (wifi_lock && xSemaphoreTake(wifi_lock, pdMS_TO_TICKS(200)) == pdTRUE) {
-        for (int i = 0; i < slot_count; i++)
-            cJSON_AddItemToArray(saved, cJSON_CreateString(slots[i].ssid));
-        for (int i = 0; i < scan_count; i++) {
-            cJSON *ap = cJSON_CreateObject();
-            cJSON_AddStringToObject(ap, "ssid", scan_items[i].ssid);
-            cJSON_AddNumberToObject(ap, "rssi", scan_items[i].rssi);
-            cJSON_AddNumberToObject(ap, "signal", station_signal_percent(scan_items[i].rssi));
-            cJSON_AddBoolToObject(ap, "open", scan_items[i].open);
-            cJSON_AddItemToArray(found, ap);
-        }
-        xSemaphoreGive(wifi_lock);
-    }
     wifi_ap_record_t current = {0};
-    if (esp_wifi_sta_get_ap_info(&current) == ESP_OK) {
-        cJSON_AddNumberToObject(root, "wifiRssi", current.rssi);
-        cJSON_AddNumberToObject(root, "wifiSignal", station_signal_percent(current.rssi));
-    }
-    cJSON *ble = cJSON_AddArrayToObject(root, "bleScan");
-    station_ble_device_t devices[12];
-    int ble_count = station_ble_copy(devices, 12);
-    for (int i = 0; i < ble_count; i++) {
-        cJSON *item = cJSON_CreateObject();
-        cJSON_AddStringToObject(item, "name", devices[i].name);
-        cJSON_AddStringToObject(item, "addr", devices[i].addr);
-        cJSON_AddNumberToObject(item, "rssi", devices[i].rssi);
-        cJSON_AddNumberToObject(item, "signal", station_signal_percent(devices[i].rssi));
-        cJSON_AddItemToArray(ble, item);
-    }
-    cJSON_AddBoolToObject(root, "otaBusy", s.ota_busy);
-    cJSON_AddNumberToObject(root, "alertMode", s.alert_mode);
-    cJSON_AddStringToObject(root, "alertSource", s.alert_source);
-    cJSON_AddNumberToObject(root, "freeHeap", esp_get_free_heap_size());
-    for (int i = 0; i < 4; i++) {
-        const char *names[] = {"A1", "C1", "C2", "C3"};
-        cJSON_AddBoolToObject(cJSON_GetObjectItem(root, names[i]), "valid", s.ports[i].valid);
-        cJSON_AddNumberToObject(cJSON_GetObjectItem(root, names[i]), "mAh", s.ports[i].charge_mah);
-        cJSON_AddNumberToObject(cJSON_GetObjectItem(root, names[i]), "Wh", s.ports[i].energy_wh);
-    }
-    hs_weather_snapshot_t w;
-    if (hs_weather_get(&w) == ESP_OK) {
-        cJSON *weather = cJSON_AddObjectToObject(root, "weather");
-        cJSON_AddBoolToObject(weather, "valid", w.has_data);
-        cJSON_AddBoolToObject(weather, "stale", w.stale);
-        cJSON_AddStringToObject(weather, "city", w.config.city[0] ? w.config.city : "IP定位");
-        cJSON_AddBoolToObject(weather, "autoLocation", w.config.auto_location);
-        cJSON_AddStringToObject(weather, "mode", w.config.auto_location ? "auto" : "custom");
-        cJSON_AddStringToObject(weather, "language", "zh");
-        cJSON_AddNumberToObject(weather, "latitude", w.config.latitude_e6 / 1000000.0);
-        cJSON_AddNumberToObject(weather, "longitude", w.config.longitude_e6 / 1000000.0);
-        if (w.last_error != ESP_OK)
-            cJSON_AddStringToObject(weather, "error", esp_err_to_name(w.last_error));
-        cJSON_AddBoolToObject(weather, "locationCached", w.location_cached);
-        cJSON_AddStringToObject(weather, "timezone", w.config.timezone);
-        cJSON_AddNumberToObject(weather, "state", w.status);
-        if (w.has_data) {
-            cJSON_AddNumberToObject(weather, "temperature", w.forecast.temperature_c);
-            cJSON_AddStringToObject(weather, "condition",
-                                    hs_weather_condition(w.forecast.weather_code));
-            cJSON_AddNumberToObject(weather, "humidity", w.forecast.humidity);
-            cJSON_AddNumberToObject(weather, "wind", w.forecast.wind_kmh);
-            cJSON_AddNumberToObject(weather, "ageSeconds", w.age_seconds);
-            cJSON *days = cJSON_AddArrayToObject(weather, "days");
-            for (int i = 0; i < 3; i++) {
-                cJSON *day = cJSON_CreateObject();
-                cJSON_AddStringToObject(day, "date", w.forecast.days[i].date);
-                cJSON_AddNumberToObject(day, "min", w.forecast.days[i].minimum_c);
-                cJSON_AddNumberToObject(day, "max", w.forecast.days[i].maximum_c);
-                cJSON_AddNumberToObject(day, "rain", w.forecast.days[i].rain_probability);
-                cJSON_AddItemToArray(days, day);
-            }
-        }
-    }
-    char *body = cJSON_PrintUnformatted(root);
-    cJSON_Delete(root);
-    return body;
+    wifi_bandwidth_t bandwidth;
+    int8_t tx_limit;
+    wifi_ps_type_t power_save;
+    bool ap = esp_wifi_get_config(WIFI_IF_AP, &ap_now) == ESP_OK;
+    bool online = esp_wifi_sta_get_ap_info(&current) == ESP_OK;
+    bool bw = esp_wifi_get_bandwidth(WIFI_IF_STA, &bandwidth) == ESP_OK;
+    bool tx = esp_wifi_get_max_tx_power(&tx_limit) == ESP_OK;
+    bool ps = esp_wifi_get_ps(&power_save) == ESP_OK;
+
+    if (!fan_status(out) || !boot_anim_status(out) || !station_write_fields(out, &s, true) ||
+        !status_text(out, "ip", s.ip) || !status_text(out, "ssid", s.wifi_ssid) ||
+        !status_number(out, "wifiReason", s.wifi_reason))
+        return false;
+    if (!s.wifi_connected && s.wifi_reason &&
+        !status_text(out, "wifiFail", station_wifi_fail(s.wifi_reason)))
+        return false;
+    if (ap && !status_text(out, "apSsid", (const char *)ap_now.ap.ssid))
+        return false;
+    if (online && (!status_number(out, "wifiChannel", current.primary) ||
+                   !status_number(out, "wifiRssi", current.rssi) ||
+                   !status_number(out, "wifiSignal", station_signal_percent(current.rssi))))
+        return false;
+    if (bw && (bandwidth == WIFI_BW_HT20 || bandwidth == WIFI_BW_HT40) &&
+        !status_number(out, "wifiBandwidthMHz", bandwidth == WIFI_BW_HT20 ? 20 : 40))
+        return false;
+    if (tx && !status_number(out, "wifiTxMaxDbm", tx_limit / 4.0))
+        return false;
+    if (ps && !status_bool(out, "wifiPowerSave", power_save != WIFI_PS_NONE))
+        return false;
+    return status_text(out, "status", s.status) &&
+           status_bool(out, "appHeld", station_app_held()) &&
+           status_bool(out, "otaBusy", s.ota_busy) &&
+           status_number(out, "alertMode", s.alert_mode) &&
+           status_text(out, "alertSource", s.alert_source) &&
+           status_number(out, "freeHeap", esp_get_free_heap_size()) &&
+           status_number(out, "minHeap", esp_get_minimum_free_heap_size()) &&
+           status_number(out, "minStack", uxTaskGetStackHighWaterMark(NULL)) &&
+           status_number(out, "largestHeap", heap_caps_get_largest_free_block(MALLOC_CAP_8BIT)) &&
+           write_scans(out, &wifi, devices, count) && add_charge_settings(out, &s) &&
+           (!has_weather || write_weather(out, &weather));
 }
+
+bool station_stream_status(status_stream_t *stream)
+{
+    return status_begin(stream) && write_base(stream) && charge_diag_add_status(stream) &&
+           status_end(stream) && !stream->depth;
+}
+
+static bool send_status_chunk(const char *bytes, size_t len, void *context)
+{
+    return httpd_resp_send_chunk(context, bytes, len) == ESP_OK;
+}
+
 static esp_err_t status(httpd_req_t *req)
 {
-    char *body = station_status_json();
-    if (!body)
-        return httpd_resp_send_500(req);
-    esp_err_t e = json_response(req, body);
-    free(body);
-    return e;
+    // ESP-IDF 同一服务的同步处理函数只在 HTTP 服务任务中执行。
+    static char buffer[STATUS_CHUNK_BYTES];
+    static status_stream_t stream = {
+        .data = buffer,
+        .capacity = sizeof(buffer),
+        .send = send_status_chunk,
+    };
+    stream.context = req;
+    if (httpd_resp_set_type(req, "application/json; charset=utf-8") != ESP_OK ||
+        httpd_resp_set_hdr(req, "Cache-Control", "no-store") != ESP_OK)
+        return ESP_FAIL;
+    if (!station_stream_status(&stream)) {
+        // 已开始的分块响应不能再追加第二个 HTTP 头或伪装成完整的状态。
+        ESP_LOGW("NET", "status stream interrupted");
+        return ESP_FAIL;
+    }
+    return httpd_resp_send_chunk(req, NULL, 0);
 }
+
 static esp_err_t configure(httpd_req_t *req)
 {
     if (req->content_len < 2 || req->content_len > 4096) {
@@ -631,21 +745,16 @@ static esp_err_t present_clear(httpd_req_t *req)
     station_present_clear();
     return json_response(req, "{\"ok\":true}");
 }
+static bool send_frame_chunk(const uint8_t *data, size_t size, void *ctx)
+{
+    return httpd_resp_send_chunk(ctx, (const char *)data, size) == ESP_OK;
+}
 static esp_err_t image_frame(httpd_req_t *req)
 {
-    uint8_t b[1024];
     httpd_resp_set_type(req, "application/octet-stream");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
-    for (size_t offset = 0; offset < LCD_WIDTH * LCD_HEIGHT * 2; offset += sizeof(b)) {
-        size_t n = LCD_WIDTH * LCD_HEIGHT * 2 - offset;
-        if (n > sizeof(b))
-            n = sizeof(b);
-        if (!station_copy_frame(b, offset, n))
-            return ESP_FAIL;
-        esp_err_t e = httpd_resp_send_chunk(req, (const char *)b, n);
-        if (e != ESP_OK)
-            return e;
-    }
+    if (!station_stream_frame(send_frame_chunk, req))
+        return ESP_FAIL;
     return httpd_resp_send_chunk(req, NULL, 0);
 }
 static bool correct_app(const esp_app_desc_t *app)
@@ -820,14 +929,20 @@ esp_err_t station_start_network(void)
         memcpy(name, sta.sta.ssid, sizeof(sta.sta.ssid));
         station_wifi_diag(name, 0);
     }
+    // 小流量监控优先减小 2.4 GHz 邻道干扰。STA 和配网热点共用同一射频。
+    ESP_ERROR_CHECK_WITHOUT_ABORT(esp_wifi_set_bandwidth(WIFI_IF_STA, WIFI_BW_HT20));
+    ESP_ERROR_CHECK_WITHOUT_ABORT(esp_wifi_set_bandwidth(WIFI_IF_AP, WIFI_BW_HT20));
     ESP_ERROR_CHECK(esp_wifi_start());
-    esp_wifi_set_ps(WIFI_PS_NONE);
+    ESP_ERROR_CHECK_WITHOUT_ABORT(esp_wifi_set_ps(WIFI_PS_NONE));
     esp_sntp_config_t sntp = ESP_NETIF_SNTP_DEFAULT_CONFIG_MULTIPLE(
         3, ESP_SNTP_SERVER_LIST("ntp.aliyun.com", "time.cloudflare.com", "pool.ntp.org"));
     ESP_ERROR_CHECK(esp_netif_sntp_init(&sntp));
     httpd_config_t server = HTTPD_DEFAULT_CONFIG();
     server.stack_size = 8192;
     server.max_uri_handlers = 12;
+    // 慢连接的 TCP 发送队列会挤占天气 TLS 和采样任务的内存，保留网页和维护并发。
+    server.max_open_sockets = 3;
+    server.backlog_conn = 2;
     server.lru_purge_enable = true;
     httpd_handle_t handle;
     esp_err_t e = httpd_start(&handle, &server);
@@ -844,6 +959,6 @@ esp_err_t station_start_network(void)
     };
     for (unsigned i = 0; i < sizeof(routes) / sizeof(routes[0]); i++)
         ESP_ERROR_CHECK(httpd_register_uri_handler(handle, &routes[i]));
-    ESP_LOGI("NET", "AP %s password %s; setup http://192.168.4.1/", ap.ap.ssid, ap.ap.password);
+    ESP_LOGI("NET", "AP setup http://192.168.4.1/");
     return ESP_OK;
 }

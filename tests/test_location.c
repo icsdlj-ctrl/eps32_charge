@@ -29,5 +29,11 @@ int main(void){
     CHECK(!hs_geocode_parse("{}",2,&out));
     char deep[128];memset(deep,'[',20);memset(deep+20,']',20);CHECK(!hs_location_parse(deep,40,&out));
     CHECK(!hs_location_parse(ok,5000,&out));CHECK(!hs_location_parse(NULL,0,&out));
+    const char *ipapi="{\"status\":\"success\",\"city\":\"Guangzhou\",\"lat\":23.1317,\"lon\":113.266,\"timezone\":\"Asia/Shanghai\"}";
+    CHECK(hs_ip_parse(ipapi,strlen(ipapi),&out));
+    CHECK(!strcmp(out.city,"Guangzhou"));CHECK(!strcmp(out.timezone,"Asia/Shanghai"));
+    CHECK(out.latitude_e6==23131700);CHECK(out.longitude_e6==113266000);
+    const char *ipfail="{\"status\":\"fail\",\"city\":\"Guangzhou\",\"lat\":1,\"lon\":1,\"timezone\":\"UTC\"}";
+    CHECK(!hs_ip_parse(ipfail,strlen(ipfail),&out));
     printf("IP location parser: %u checks passed.\n",checks);return 0;
 }

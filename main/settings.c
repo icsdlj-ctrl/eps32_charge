@@ -1,4 +1,6 @@
 #include "station.h"
+#include "accessories.h"
+#include "charge_log.h"
 #include "device_storage.h"
 #include "hs_weather.h"
 #include "cJSON.h"
@@ -15,8 +17,21 @@
 static SemaphoreHandle_t state_lock;
 static SemaphoreHandle_t command_lock;
 static station_snapshot_t state;
+static const char charge_config_key[] = "swChargeCfg";
+const char *const station_pd_keys[PD_CURRENT_COUNT] = {"pd5vMa",  "pd9vMa", "pd12vMa", "pd15vMa",
+                                                       "pd20vMa", "pps0Ma", "pps1Ma",  "pps2Ma"};
+const char *const station_aux_keys[AUX_COUNT] = {"c2MaxW", "a2MaxW"};
+static const station_charge_config_t charge_default = {
+    .protocols = CHARGE_PROTOCOL_MASK,
+    .legacy_protocols = CHARGE_LEGACY_MASK,
+    .pd_profiles = CHARGE_PD_PROFILE_DEFAULT,
+    .pd_version = CHARGE_PD_VERSION_DEFAULT,
+    .pd_ma = {3000U, 3000U, 3000U, 3000U, 5000U, 3000U, 3000U, 5000U},
+    .dual_ma = {3000U, 3000U},
+    .max_w = {CHARGE_AUX_MAX_W, CHARGE_AUX_MAX_W},
+};
 static const char *keys[] = {"brightness", "nightBright", "nightModeIsOn", "skinKind", "maxPower",
-                             "startTime",  "stopTime",    "timeThreshold", "page"};
+                             "startTime",  "stopTime",    "timeThreshold", "page",      "tips"};
 void station_init_state(void)
 {
     state_lock = xSemaphoreCreateMutex();
@@ -29,7 +44,9 @@ void station_init_state(void)
                                       .night_start = 2200,
                                       .night_stop = 700,
                                       .timeout = 3,
-                                      .page = PAGE_AUTO};
+                                      .page = PAGE_AUTO,
+                                      .tips = 1};
+    state.charge_config = charge_default;
     strcpy(state.status, "Starting");
 }
 void station_snapshot(station_snapshot_t *out)
@@ -46,6 +63,33 @@ void station_update_port(int i, const station_port_t *p)
     state.ports[i] = *p;
     xSemaphoreGive(state_lock);
 }
+void station_charge_result(uint32_t revision, station_charge_apply_t result)
+{
+    xSemaphoreTake(state_lock, portMAX_DELAY);
+    if (state.charge_revision == revision)
+        state.charge_apply = result;
+    xSemaphoreGive(state_lock);
+}
+
+void station_charge_available(bool available)
+{
+    xSemaphoreTake(state_lock, portMAX_DELAY);
+    if (available && !state.charge_available)
+        state.charge_apply = CHARGE_APPLY_PENDING;
+    state.charge_available = available;
+    xSemaphoreGive(state_lock);
+}
+
+void station_aux_result(size_t channel, uint32_t revision, station_aux_status_t result)
+{
+    if (channel >= AUX_COUNT)
+        return;
+    xSemaphoreTake(state_lock, portMAX_DELAY);
+    if (state.charge_revision == revision)
+        state.aux[channel] = result;
+    xSemaphoreGive(state_lock);
+}
+
 void station_network_state(bool connected, const char *ip)
 {
     xSemaphoreTake(state_lock, portMAX_DELAY);
@@ -69,8 +113,9 @@ const char *station_wifi_fail(int reason)
     case 0:
         return "";
     case 15:
-    case 202:
     case 204:
+        return "Wi-Fi 握手超时，请检查信号和加密设置";
+    case 202:
         return "密码错误或路由器拒绝了连接";
     case 201:
         return "找不到这个 Wi-Fi，请确认是 2.4 GHz 且名称正确";
@@ -112,6 +157,37 @@ static bool hhmm(int n)
 {
     return n >= 0 && n <= 2359 && n % 100 < 60;
 }
+int station_dual_code(uint16_t ma)
+{
+    static const uint16_t values_ma[] = {1500U, 2000U, 2400U, 3000U};
+    const size_t count = sizeof(values_ma) / sizeof(values_ma[0]);
+    for (size_t i = 0; i < count; ++i) {
+        if (ma == values_ma[i])
+            return (int)i;
+    }
+    return -1;
+}
+
+static bool valid_charge_config(const station_charge_config_t *c)
+{
+    for (size_t i = 0; i < PD_CURRENT_COUNT; ++i) {
+        uint16_t max_ma = i < PD_20V ? CHARGE_PD_STANDARD_MA : CHARGE_PD_MAX_MA;
+        if (c->pd_ma[i] < CHARGE_PD_MIN_MA || c->pd_ma[i] > max_ma ||
+            c->pd_ma[i] % CHARGE_PD_STEP_MA != 0)
+            return false;
+    }
+    for (size_t i = 0; i < AUX_COUNT; ++i) {
+        if (c->max_w[i] < CHARGE_AUX_MIN_W || c->max_w[i] > CHARGE_AUX_MAX_W)
+            return false;
+    }
+    return station_dual_code(c->dual_ma[DUAL_C1]) >= 0 &&
+           station_dual_code(c->dual_ma[DUAL_A1]) >= 0 &&
+           !(c->legacy_protocols & ~CHARGE_LEGACY_MASK) &&
+           !(c->pd_profiles & ~CHARGE_PD_PROFILE_MASK) &&
+           (c->pd_version == CHARGE_PD_VERSION_ORIGINAL ||
+            c->pd_version == CHARGE_PD_VERSION_DEFAULT);
+}
+
 esp_err_t station_load_settings(void)
 {
     nvs_handle_t h;
@@ -130,6 +206,16 @@ esp_err_t station_load_settings(void)
     nvs_get_u16(h, keys[6], &c.night_stop);
     nvs_get_u16(h, keys[7], &c.timeout);
     nvs_get_u8(h, keys[8], &c.page);
+    nvs_get_u8(h, keys[9], &c.tips);
+    enum { LEGACY_CHARGE_BYTES = 6U };
+    _Static_assert(offsetof(station_charge_config_t, pd_ma[PD_9V]) == LEGACY_CHARGE_BYTES,
+                   "legacy charge configuration layout");
+    station_charge_config_t charge = charge_default;
+    size_t charge_size = sizeof(charge);
+    if (nvs_get_blob(h, charge_config_key, &charge, &charge_size) == ESP_OK &&
+        (charge_size == LEGACY_CHARGE_BYTES || charge_size == sizeof(charge)) &&
+        valid_charge_config(&charge))
+        state.charge_config = charge;
     nvs_close(h);
     if (c.brightness > 100)
         c.brightness = 35;
@@ -147,8 +233,10 @@ esp_err_t station_load_settings(void)
         c.night_stop = 700;
     if (c.timeout > 3600)
         c.timeout = 60;
-    if (c.page > 3)
+    if (c.page > PAGE_LOG)
         c.page = 0;
+    if (c.tips > 1)
+        c.tips = 1;
     state.config = c;
     return ESP_OK;
 }
@@ -167,6 +255,8 @@ static esp_err_t save_config(const station_config_t *c)
     if (e == ESP_OK)
         e = nvs_set_u8(h, keys[8], c->page);
     if (e == ESP_OK)
+        e = nvs_set_u8(h, keys[9], c->tips);
+    if (e == ESP_OK)
         e = nvs_commit(h);
     nvs_close(h);
     return e;
@@ -184,6 +274,99 @@ static bool get_int(const cJSON *o, const char *key, int min, int max, int *out)
     *out = (int)v->valuedouble;
     return true;
 }
+static bool get_charge_int(const cJSON *o, const char *key, int min, int max, int *out)
+{
+    return cJSON_IsNumber(cJSON_GetObjectItemCaseSensitive(o, key)) && get_int(o, key, min, max, out);
+}
+
+static bool parse_charge_config(const cJSON *o, station_charge_config_t *config)
+{
+    int protocols, legacy, profiles, version, value;
+    if (!cJSON_IsObject(o) ||
+        !get_charge_int(o, "protocols", 0, CHARGE_PROTOCOL_MASK, &protocols) ||
+        !get_charge_int(o, "legacy", 0, CHARGE_LEGACY_MASK, &legacy) ||
+        !get_charge_int(o, "pdProfiles", 0, CHARGE_PD_PROFILE_MASK, &profiles) ||
+        !get_charge_int(o, "pdVersion", CHARGE_PD_VERSION_ORIGINAL, CHARGE_PD_VERSION_DEFAULT,
+                        &version))
+        return false;
+    config->protocols = (uint8_t)protocols;
+    config->legacy_protocols = (uint8_t)legacy;
+    config->pd_profiles = (uint8_t)profiles;
+    config->pd_version = (uint8_t)version;
+
+    // 旧维护工具只发 5 V，缺少的新字段沿用设备已保存的值。
+    for (size_t i = 0; i < PD_CURRENT_COUNT; ++i) {
+        const char *key = station_pd_keys[i];
+        if (i != PD_5V && !cJSON_GetObjectItemCaseSensitive(o, key))
+            continue;
+        if (!get_charge_int(o, key, CHARGE_PD_MIN_MA, CHARGE_PD_MAX_MA, &value))
+            return false;
+        config->pd_ma[i] = (uint16_t)value;
+    }
+    const char *dual_keys[DUAL_COUNT] = {"dualC1Ma", "dualA1Ma"};
+    for (size_t i = 0; i < DUAL_COUNT; ++i) {
+        if (!cJSON_GetObjectItemCaseSensitive(o, dual_keys[i]))
+            continue;
+        if (!get_charge_int(o, dual_keys[i], 0, CHARGE_PD_STANDARD_MA, &value))
+            return false;
+        config->dual_ma[i] = (uint16_t)value;
+    }
+    for (size_t i = 0; i < AUX_COUNT; ++i) {
+        const char *key = station_aux_keys[i];
+        if (!cJSON_GetObjectItemCaseSensitive(o, key))
+            continue;
+        if (!get_charge_int(o, key, CHARGE_AUX_MIN_W, CHARGE_AUX_MAX_W, &value))
+            return false;
+        config->max_w[i] = (uint8_t)value;
+    }
+    return valid_charge_config(config);
+}
+
+static esp_err_t set_charge_config(const cJSON *o, const station_snapshot_t *current)
+{
+    station_charge_config_t config = current->charge_config;
+    if (!parse_charge_config(o, &config))
+        return ESP_ERR_INVALID_ARG;
+
+    const size_t shared_size = offsetof(station_charge_config_t, max_w);
+    bool shared_changed = memcmp(&config, &current->charge_config, shared_size) != 0;
+    if (shared_changed && !current->charge_available)
+        return ESP_ERR_NOT_SUPPORTED;
+    bool changed = shared_changed;
+    for (size_t i = 0; i < AUX_COUNT; ++i) {
+        if (config.max_w[i] != current->charge_config.max_w[i]) {
+            if (!current->aux[i].available && !current->aux[i].preset_only)
+                return ESP_ERR_NOT_SUPPORTED;
+            changed = true;
+        }
+    }
+    if (changed) {
+        nvs_handle_t handle;
+        esp_err_t err = storage_open("devConfig", NVS_READWRITE, &handle);
+        if (err != ESP_OK)
+            return err;
+        err = nvs_set_blob(handle, charge_config_key, &config, sizeof(config));
+        if (err == ESP_OK)
+            err = nvs_commit(handle);
+        nvs_close(handle);
+        if (err != ESP_OK)
+            return err;
+    }
+    xSemaphoreTake(state_lock, portMAX_DELAY);
+    // 某一路改值时，不触发其他路重新协商。原值重试只处理失败项。
+    if (shared_changed || (!changed && state.charge_apply == CHARGE_APPLY_ERROR))
+        state.charge_apply = CHARGE_APPLY_PENDING;
+    for (size_t i = 0; i < AUX_COUNT; ++i) {
+        if (config.max_w[i] != state.charge_config.max_w[i] ||
+            (!changed && state.aux[i].apply == CHARGE_APPLY_ERROR))
+            state.aux[i].apply = CHARGE_APPLY_PENDING;
+    }
+    state.charge_config = config;
+    ++state.charge_revision;
+    xSemaphoreGive(state_lock);
+    return ESP_OK;
+}
+
 static esp_err_t apply_json(const char *text, size_t length)
 {
     if (!text || length < 2 || length > 4096 || memchr(text, 0, length))
@@ -225,8 +408,22 @@ static esp_err_t apply_json(const char *text, size_t length)
     bool changed = false, handled = false;
     station_snapshot_t s;
     station_snapshot(&s);
+    const cJSON *o = cJSON_GetObjectItemCaseSensitive(root, "saveChargeLog");
+    if (o) {
+        err = cJSON_IsTrue(o) ? charge_log_save() : ESP_ERR_INVALID_ARG;
+        goto done;
+    }
+    o = cJSON_GetObjectItemCaseSensitive(root, "setChargeAdvanced");
+    if (o) {
+        err = set_charge_config(o, &s);
+        goto done;
+    }
+    if (cJSON_GetObjectItemCaseSensitive(root, "setFan") ||
+        cJSON_GetObjectItemCaseSensitive(root, "fanTest")) {
+        err = fan_command(root);
+        goto done;
+    }
     station_config_t c = s.config;
-    const cJSON *o;
     int v;
 #define INT_COMMAND(name, member, low, high)                                                       \
     do {                                                                                           \
@@ -245,7 +442,8 @@ static esp_err_t apply_json(const char *text, size_t length)
     INT_COMMAND("setMaxPower", max_power, 1, 1000);
     INT_COMMAND("setSkinKind", skin, 0, 3);
     INT_COMMAND("setTimeOut", timeout, 0, 3600);
-    INT_COMMAND("setPage", page, 0, 3);
+    INT_COMMAND("setPage", page, 0, PAGE_LOG);
+    INT_COMMAND("setTips", tips, 0, 1);
     o = cJSON_GetObjectItemCaseSensitive(root, "setNight");
     if (o) {
         handled = true;
@@ -271,6 +469,12 @@ static esp_err_t apply_json(const char *text, size_t length)
         xSemaphoreGive(state_lock);
         if (err != ESP_OK)
             goto done;
+        if (!c.tips) {
+            station_present_clear();
+            xSemaphoreTake(state_lock, portMAX_DELAY);
+            state.alert_mode = 0;
+            xSemaphoreGive(state_lock);
+        }
     }
     o = cJSON_GetObjectItemCaseSensitive(root, "setWiFi");
     if (o) {
@@ -438,6 +642,8 @@ static esp_err_t apply_json(const char *text, size_t length)
         for (char *p = src; *p; ++p)
             *p = (char)toupper((unsigned char)*p);
         xSemaphoreTake(state_lock, portMAX_DELAY);
+        if (!state.config.tips)
+            alert = 0;
         state.alert_mode = alert;
         snprintf(state.alert_source, sizeof(state.alert_source), "%s", src);
         xSemaphoreGive(state_lock);
@@ -461,42 +667,46 @@ esp_err_t station_apply_json(const char *text, size_t length)
     xSemaphoreGive(command_lock);
     return e;
 }
-/* Use integer formatting: newlib float printf needs a large stack on C3. */
-static void decimal(char *out, size_t size, float value, unsigned digits)
+bool station_write_fields(status_stream_t *out, const station_snapshot_t *s, bool extended)
 {
-    int64_t factor = digits == 3 ? 1000 : 100;
-    if (!isfinite(value) || fabsf(value) > 100000)
-        value = 0;
-    int64_t v = (int64_t)llroundf(value * factor);
-    uint64_t absolute = v < 0 ? (uint64_t)-v : (uint64_t)v;
-    snprintf(out, size, "%s%llu.%0*llu", v < 0 ? "-" : "", (unsigned long long)(absolute / factor),
-             (int)digits, (unsigned long long)(absolute % factor));
+    const char *names[] = {"C1", "A1", "C2", "A2"};
+    for (size_t i = 0; i < STATION_PORTS; ++i) {
+        const station_port_t *p = &s->ports[i];
+        if (!status_object(out, names[i]) || !status_fixed(out, "V", p->voltage, 2U) ||
+            !status_fixed(out, "I", p->current, 3U) || !status_fixed(out, "P", p->power, 2U))
+            return false;
+        bool limit =
+            p->limit_valid ? status_fixed(out, "L", p->limit_a, 2U) : status_number(out, "L", -1);
+        if (!limit || !status_number(out, "T", p->seconds) || !status_text(out, "S", p->proto))
+            return false;
+        if (extended &&
+            (!status_bool(out, "valid", p->valid) || !status_number(out, "mAh", p->charge_mah) ||
+             !status_number(out, "Wh", p->energy_wh)))
+            return false;
+        if (!status_end(out))
+            return false;
+    }
+    const station_config_t *cfg = &s->config;
+    return status_object(out, "config") && status_text(out, "Ver", STATION_VERSION) &&
+           status_number(out, "wifiState", s->wifi_connected ? 2 : 0) &&
+           status_number(out, "bright", cfg->brightness) &&
+           status_number(out, "maxPower", cfg->max_power) &&
+           status_number(out, "nightModeIsOn", cfg->night_enabled) &&
+           status_number(out, "nightBright", cfg->night_brightness) &&
+           status_number(out, "startTime", cfg->night_start) &&
+           status_number(out, "stopTime", cfg->night_stop) &&
+           status_number(out, "imgState", cfg->skin) &&
+           status_number(out, "timeOut", cfg->timeout) && status_number(out, "isActivated", 1) &&
+           status_number(out, "page", cfg->page) && status_number(out, "tips", cfg->tips) &&
+           status_end(out);
 }
+
 size_t station_json(char *out, size_t size)
 {
     station_snapshot_t s;
     station_snapshot(&s);
-    const char *names[] = {"A1", "C1", "C2", "C3"};
-    size_t used = 0;
-    for (int i = 0; i < 4; i++) {
-        char v[24], current[24], power[24];
-        decimal(v, sizeof(v), s.ports[i].voltage, 2);
-        decimal(current, sizeof(current), s.ports[i].current, 3);
-        decimal(power, sizeof(power), s.ports[i].power, 2);
-        int n =
-            snprintf(out + used, size - used, "%s\"%s\":{\"V\":%s,\"I\":%s,\"P\":%s,\"T\":%lu},",
-                     i ? "" : "{", names[i], v, current, power, (unsigned long)s.ports[i].seconds);
-        if (n < 0 || (size_t)n >= size - used)
-            return 0;
-        used += n;
-    }
-    int n = snprintf(
-        out + used, size - used,
-        "\"config\":{\"Ver\":\"%s\",\"wifiState\":%d,\"bright\":%d,\"maxPower\":%d,"
-        "\"nightModeIsOn\":%d,\"nightBright\":%d,\"startTime\":%d,\"stopTime\":%d,\"imgState\":%d,"
-        "\"timeOut\":%d,\"isActivated\":1,\"page\":%d}}",
-        STATION_VERSION, s.wifi_connected ? 2 : 0, s.config.brightness, s.config.max_power,
-        s.config.night_enabled, s.config.night_brightness, s.config.night_start,
-        s.config.night_stop, s.config.skin, s.config.timeout, s.config.page);
-    return n > 0 && (size_t)n < size - used ? used + n : 0;
+    status_stream_t stream = {.data = out, .capacity = size};
+    if (!status_begin(&stream) || !station_write_fields(&stream, &s, false) || !status_end(&stream))
+        return 0;
+    return stream.used;
 }

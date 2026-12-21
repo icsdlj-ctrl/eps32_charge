@@ -1,5 +1,7 @@
 /* Native-size fonts with 4-bit coverage and lightweight vector weather icons. */
 #include "station.h"
+#include "charge_diagnostics.h"
+#include "charge_log.h"
 #include "font.h"
 #include "hs_weather.h"
 #include <stdio.h>
@@ -11,6 +13,7 @@
 #endif
 static uint16_t *frame;
 static int clip_right = LCD_WIDTH;
+static int view_y, view_h = LCD_HEIGHT;
 static const unsigned WHITE = 0xeaf2f8, MUTED = 0x94aabd, DIM = 0x637e91;
 static uint16_t color(unsigned c)
 {
@@ -19,18 +22,18 @@ static uint16_t color(unsigned c)
 }
 static void pixel(int x, int y, unsigned c)
 {
-    if (x >= 0 && x < clip_right && x < LCD_WIDTH && y >= 0 && y < LCD_HEIGHT)
-        frame[y * LCD_WIDTH + x] = color(c);
+    if (x >= 0 && x < clip_right && x < LCD_WIDTH && y >= view_y && y < view_y + view_h)
+        frame[(y - view_y) * LCD_WIDTH + x] = color(c);
 }
 static void alpha(int x, int y, unsigned c, int a)
 {
-    if (a <= 0 || x < 0 || x >= clip_right || x >= LCD_WIDTH || y < 0 || y >= LCD_HEIGHT)
+    if (a <= 0 || x < 0 || x >= clip_right || x >= LCD_WIDTH || y < view_y || y >= view_y + view_h)
         return;
     if (a >= 15) {
         pixel(x, y, c);
         return;
     }
-    uint16_t old = frame[y * LCD_WIDTH + x];
+    uint16_t old = frame[(y - view_y) * LCD_WIDTH + x];
     old = (old << 8) | (old >> 8);
     unsigned r = (old >> 11) & 31, g = (old >> 5) & 63, b = old & 31;
     r = (r << 3) | (r >> 2);
@@ -49,7 +52,7 @@ static void rectangle(int x, int y, int w, int h, unsigned c)
 }
 static void gradient(unsigned c)
 {
-    for (int y = 0; y < LCD_HEIGHT; y++) {
+    for (int y = view_y; y < view_y + view_h; y++) {
         unsigned r = ((c >> 16) & 255) * (130 - y / 2) / 100,
                  g = ((c >> 8) & 255) * (130 - y / 2) / 100, b = (c & 255) * (130 - y / 2) / 100;
         rectangle(0, y, LCD_WIDTH, 1, (r << 16) | (g << 8) | b);
@@ -57,7 +60,9 @@ static void gradient(unsigned c)
 }
 static void rounded(int x, int y, int w, int h, float radius, unsigned c, int opacity)
 {
-    for (int yy = y; yy < y + h; yy++)
+    for (int yy = y; yy < y + h; yy++) {
+        if (yy < view_y || yy >= view_y + view_h)
+            continue;
         for (int xx = x; xx < x + w; xx++) {
             float dx = fmaxf(fmaxf(x + radius - .5f - xx, xx - (x + w - radius - .5f)), 0);
             float dy = fmaxf(fmaxf(y + radius - .5f - yy, yy - (y + h - radius - .5f)), 0);
@@ -65,6 +70,7 @@ static void rounded(int x, int y, int w, int h, float radius, unsigned c, int op
                 (int)(fminf(1, fmaxf(0, radius + .5f - sqrtf(dx * dx + dy * dy))) * opacity + .5f);
             alpha(xx, yy, c, a);
         }
+    }
 }
 static void circle(float cx, float cy, float radius, unsigned c)
 {
@@ -220,7 +226,7 @@ static void background(const station_snapshot_t *s, int page)
     unsigned rgb = s->config.skin == 2 ? 0x17120a : s->config.skin == 1 ? 0x061a24 : 0x070c14;
     gradient(rgb);
 #ifdef ESP_PLATFORM
-    if (s->config.skin == 3 && page != PAGE_WEATHER) {
+    if (s->config.skin == 3 && page != PAGE_WEATHER && page != PAGE_LOG && view_y == 0 && view_h == LCD_HEIGHT) {
         uint8_t *jpeg;
         size_t n;
         int w, h;
@@ -244,65 +250,235 @@ static void background(const station_snapshot_t *s, int page)
 #endif
 }
 
-static void meter(int x, int y, int w, int h, float frac, unsigned fill)
+enum {
+    PORT_C1 = 0,
+    PORT_A1,
+    PORT_C2,
+    PORT_A2,
+    PORT_WIDTH = LCD_WIDTH / STATION_PORTS,
+    SHARED_POWER_W = 140U,
+    SINGLE_POWER_W = 65U,
+    SCALE_MARGIN = 10,
+    SCALE_TOP = 109,
+    SCALE_BAR_Y = 127,
+    SCALE_BAR_ROWS = 4,
+    FLOW_CENTER_Y = CHARGE_FLOW_TOP + CHARGE_FLOW_ROWS / 2,
+    FLOW_RADIUS = 43,
+    FLOW_BOLT_GAP = 10,
+    FLOW_STEPS = 48U,
+    FLOW_PHASE_OFFSET = 11U,
+    FLOW_TAIL = 18,
+    FLOW_FLARE = 4,
+    FLOW_PULSE = 8,
+    GLOW_RADIUS = 11,
+};
+
+static unsigned port_color(uint8_t skin, int index)
 {
-    if (w < 4 || h < 2)
-        return;
-    float radius = h * .5f;
-    rounded(x, y, w, h, radius, 0x1a2833, 15);
-    int fw = (int)(w * fmaxf(0, fminf(1, frac)) + .5f);
-    if (fw <= 0)
-        return;
-    if (fw < h)
-        fw = h;
-    if (fw > w)
-        fw = w;
-    rounded(x, y, fw, h, radius, fill, 15);
+    static const unsigned palette[][STATION_PORTS] = {
+        {0x46ebc0, 0xffb958, 0x74baff, 0xff8496},
+        {0x53f0e0, 0x84cfff, 0x4be1ff, 0xb2acff},
+        {0xffce66, 0xff955a, 0xffdf97, 0xffac80},
+    };
+    return palette[skin < sizeof(palette) / sizeof(palette[0]) ? skin : 0][index];
 }
-static void draw_charge(const station_snapshot_t *s, unsigned accent)
+
+static bool port_fault(const char *proto)
 {
-    const char *names[] = {"A1", "C1", "C2", "C3"};
-    char b[32];
-    float total = 0, mah = 0;
-    float limit = fmaxf(1, s->config.max_power);
-    if (s->config.skin == 3)
-        rounded(2, 2, 280, 72, 8, 0x070c14, 12);
-    for (int i = 0; i < 4; i++)
-        if (s->ports[i].valid) {
-            total += s->ports[i].power;
-            mah += s->ports[i].charge_mah;
+    return !strcmp(proto, "短路") || !strcmp(proto, "过温") || !strcmp(proto, "输入过压") ||
+           !strcmp(proto, "CRC失败") || !strcmp(proto, "读数超限");
+}
+
+static const char *port_label(const station_port_t *p, bool type_c, bool loaded, bool fault)
+{
+    if (!p->valid)
+        return !strcmp(p->proto, "共用C1") ? "共用C1" : "未检测";
+    if (fault)
+        return p->proto;
+    if (!loaded)
+        return "待机";
+    if (!strcmp(p->proto, "SW3566")) {
+        const char *label = charge_diag_port_label(p->address, type_c);
+        return label ? label : "充电中";
+    }
+    if (!p->proto[0] || !strcmp(p->proto, "在线") || !strcmp(p->proto, "待机") ||
+        !strcmp(p->proto, "INA226"))
+        return "充电中";
+    return p->proto;
+}
+
+static void draw_port_header(int x, int index, const station_port_t *p, unsigned ink, bool loaded,
+                             bool fault)
+{
+    static const char *const names[STATION_PORTS] = {"C1", "A1", "C2", "A2"};
+    bool type_c = names[index][0] == 'C';
+    const char *label = port_label(p, type_c, loaded, fault);
+    // 按插口形状区分 Type-C 和 USB-A，使待机通道也能快速辨认。
+    if (type_c) {
+        rounded(x + 10, 12, 20, 10, 5, ink, 15);
+        rounded(x + 12, 14, 16, 6, 3, 0x09131e, 15);
+        rectangle(x + 16, 16, 8, 2, ink);
+    } else {
+        rounded(x + 10, 11, 20, 12, 2, ink, 15);
+        rectangle(x + 12, 13, 16, 8, 0x09131e);
+        rectangle(x + 14, 14, 12, 3, ink);
+    }
+    text(x + 35, 11, names[index], FONT_BODY, ink);
+    station_font_t font = measure(label, FONT_BODY) <= 44 ? FONT_BODY : FONT_SMALL;
+    text(x + PORT_WIDTH - 10 - measure(label, font), 11, label, font, ink);
+}
+
+static void draw_port_power(int cx, const station_port_t *p, unsigned ink, bool loaded)
+{
+    if (!p->valid) {
+        centered(cx, 30, "--", FONT_TEMP, DIM);
+        return;
+    }
+    char watts[16];
+    int n = snprintf(watts, sizeof(watts), "%.1f", p->power);
+    if (n < 0 || (size_t)n >= sizeof(watts))
+        return;
+    int width = measure(watts, FONT_TEMP) + 3 + measure("W", FONT_BODY);
+    int end = text(cx - width / 2, 30, watts, FONT_TEMP, loaded ? WHITE : MUTED);
+    text(end + 3, 43, "W", FONT_BODY, ink);
+}
+
+static void draw_port_detail(int cx, const station_port_t *p, bool loaded)
+{
+    char value[16];
+    if (!p->valid) {
+        centered(cx, 91, "-- V    -- A", FONT_BODY, DIM);
+        return;
+    }
+    unsigned tone = loaded ? WHITE : MUTED;
+    int n = snprintf(value, sizeof(value), "%.2fV", p->voltage);
+    if (n > 0 && (size_t)n < sizeof(value))
+        centered(cx - 24, 91, value, FONT_BODY, tone);
+    rectangle(cx, 92, 1, 11, 0x314452);
+    n = snprintf(value, sizeof(value), "%.2fA", p->current);
+    if (n > 0 && (size_t)n < sizeof(value))
+        centered(cx + 24, 91, value, FONT_BODY, tone);
+}
+
+static float port_watts(const station_port_t *port)
+{
+    return port->valid && port->power > 0.0f ? port->power : 0.0f;
+}
+
+static void draw_power_scale(const station_snapshot_t *s, int first, int last, unsigned rated_w)
+{
+    int x = first * PORT_WIDTH + SCALE_MARGIN;
+    int width = (last - first + 1) * PORT_WIDTH - 2 * SCALE_MARGIN;
+    bool shared = first != last;
+    float left_w = port_watts(&s->ports[first]);
+    float right_w = shared ? port_watts(&s->ports[last]) : 0.0f;
+    // C1 从左、A1 从右共用一条刻度。超量程只在条形图上限幅，保留各口实测值。
+    float total_w = left_w + right_w;
+    float pixels_per_w = width / fmaxf(total_w, (float)rated_w);
+    int filled = (int)(total_w * pixels_per_w + 0.5f);
+    int left = (int)(left_w * pixels_per_w + 0.5f);
+    int right = filled - left;
+    char label[24];
+    int n = snprintf(label, sizeof(label), shared ? "共用 %u W" : "%u W", rated_w);
+    if (n > 0 && (size_t)n < sizeof(label))
+        centered(x + width / 2, SCALE_TOP, label, FONT_BODY, MUTED);
+    rectangle(x, SCALE_BAR_Y, width, SCALE_BAR_ROWS, 0x223445);
+    if (left > 0)
+        rectangle(x, SCALE_BAR_Y, left, SCALE_BAR_ROWS, port_color(s->config.skin, first));
+    if (right > 0)
+        rectangle(x + width - right, SCALE_BAR_Y, right, SCALE_BAR_ROWS,
+                  port_color(s->config.skin, last));
+}
+
+static void draw_bolt(int cx, unsigned ink, int pulse)
+{
+    // 每行记录闪电轮廓的左右边界，避免在屏幕驱动中加载额外位图。
+    static const int8_t span[][2] = {
+        {2, 4},  {1, 4},  {0, 3},  {-1, 3}, {-2, 2}, {-3, 2}, {-4, 1},  {-5, 1},  {-6, 6},
+        {-6, 5}, {-1, 4}, {-1, 3}, {-2, 2}, {-2, 1}, {-3, 0}, {-3, -1}, {-4, -2}, {-4, -3},
+    };
+    enum { BOLT_HEIGHT = sizeof(span) / sizeof(span[0]) };
+    for (int dy = -GLOW_RADIUS; dy <= GLOW_RADIUS; dy++) {
+        for (int dx = -GLOW_RADIUS; dx <= GLOW_RADIUS; dx++) {
+            int light = GLOW_RADIUS * GLOW_RADIUS - dx * dx - dy * dy;
+            if (light > 0)
+                alpha(cx + dx, FLOW_CENTER_Y + dy, ink,
+                      light * (3 + pulse) / (GLOW_RADIUS * GLOW_RADIUS));
         }
-    snprintf(b, sizeof(b), total < 100 ? "%.1f" : "%.0f", total);
-    int end = text(8, 8, b, FONT_TEMP, WHITE);
-    text(end + 2, 22, "W", FONT_BODY, accent);
-    if (mah >= 1000)
-        snprintf(b, sizeof(b), "%.1fAh", mah / 1000);
-    else if (mah > 0)
-        snprintf(b, sizeof(b), "%.0fmAh", mah);
-    else
-        strcpy(b, "充电");
-    text(8, 46, b, FONT_SMALL, MUTED);
-    meter(8, 64, 100, 4, total / limit, accent);
-    rectangle(116, 12, 1, 52, 0x243240);
-    for (int i = 0; i < 4; i++) {
-        int x = 124 + i * 40;
-        const station_port_t *p = s->ports + i;
-        int saved = clip_right;
-        clip_right = x + 38;
-        centered(x + 16, 8, names[i], FONT_SMALL, p->valid ? MUTED : DIM);
-        if (p->valid) {
-            snprintf(b, sizeof(b), p->power < 100 ? "%.1f" : "%.0f", p->power);
-            centered(x + 16, 26, b, FONT_BODY, WHITE);
-            if (p->connected)
-                circle(x + 34, 22, 1.6f, accent);
-            meter(x + 2, 42, 32, 3, p->power / fmaxf(20, limit / 4), p->connected ? accent : DIM);
-            snprintf(b, sizeof(b), "%.1fV", p->voltage);
-            centered(x + 16, 50, b, FONT_SMALL, DIM);
-            snprintf(b, sizeof(b), "%.2fA", p->current);
-            centered(x + 16, 62, b, FONT_SMALL, DIM);
-        } else
-            centered(x + 16, 30, "--", FONT_BODY, DIM);
-        clip_right = saved;
+    }
+    for (int row = 0; row < BOLT_HEIGHT; row++) {
+        int y = FLOW_CENTER_Y + row - BOLT_HEIGHT / 2;
+        for (int dx = span[row][0]; dx <= span[row][1]; dx++) {
+            pixel(cx + dx, y, ink);
+            alpha(cx + dx, y, WHITE, pulse + 2);
+        }
+    }
+}
+
+static void draw_port_flow(int cx, int index, unsigned ink, float watts, unsigned anim)
+{
+    // 两侧的亮点向中间汇合，亮度沿尾迹递减。速度只表示功率档，不代表电池电量。
+    float rated_w = index <= PORT_A1 ? SHARED_POWER_W : SINGLE_POWER_W;
+    unsigned speed = watts >= rated_w * 0.5f ? 4U : watts >= rated_w * 0.15f ? 3U : 2U;
+    int phase = (int)((anim * speed + (unsigned)index * FLOW_PHASE_OFFSET) % FLOW_STEPS);
+    int pulse = FLOW_PULSE - abs(phase - (FLOW_RADIUS - FLOW_BOLT_GAP));
+    draw_bolt(cx, ink, pulse > 0 ? pulse : 0);
+    for (int dx = FLOW_BOLT_GAP; dx <= FLOW_RADIUS; dx++) {
+        int age = (phase + (int)FLOW_STEPS - (FLOW_RADIUS - dx)) % (int)FLOW_STEPS;
+        int glow = age < FLOW_TAIL ? FLOW_TAIL - age : 0;
+        for (int side = -1; side <= 1; side += 2) {
+            int x = cx + side * dx;
+            alpha(x, FLOW_CENTER_Y, ink, 4 + glow * 2 / 3);
+            for (int spread = 1; spread <= FLOW_FLARE && glow > 0; spread++) {
+                int opacity = glow * (FLOW_FLARE + 1 - spread) / 6;
+                alpha(x, FLOW_CENTER_Y - spread, ink, opacity);
+                alpha(x, FLOW_CENTER_Y + spread, ink, opacity);
+            }
+            if (age < FLOW_FLARE) {
+                alpha(x, FLOW_CENTER_Y, WHITE, 15 - age * 3);
+                alpha(x, FLOW_CENTER_Y - age, WHITE, 14 - age * 3);
+                alpha(x, FLOW_CENTER_Y + age, WHITE, 14 - age * 3);
+            }
+        }
+    }
+}
+
+static void draw_charge(const station_snapshot_t *s, unsigned anim)
+{
+    bool show_header = view_y < CHARGE_FLOW_TOP;
+    bool show_detail = view_y + view_h > CHARGE_FLOW_TOP + CHARGE_FLOW_ROWS;
+    bool show_flow =
+        view_y < CHARGE_FLOW_TOP + CHARGE_FLOW_ROWS && view_y + view_h > CHARGE_FLOW_TOP;
+    for (int i = 0; i < STATION_PORTS; i++) {
+        int x = i * PORT_WIDTH;
+        int cx = x + PORT_WIDTH / 2;
+        const station_port_t *p = &s->ports[i];
+        bool fault = port_fault(p->proto);
+        bool loaded = station_port_loaded(p) && !fault;
+        unsigned ink = fault ? 0xff795d : loaded ? port_color(s->config.skin, i) : DIM;
+        clip_right = x + PORT_WIDTH;
+        if (i) {
+            int end = i == PORT_A1 ? SCALE_TOP - 4 : LCD_HEIGHT - 8;
+            rectangle(x, 8, 1, end - 8, 0x243440);
+        }
+        if (show_header) {
+            draw_port_header(x, i, p, ink, loaded, fault);
+            draw_port_power(cx, p, ink, loaded);
+        }
+        if (show_flow) {
+            if (loaded)
+                draw_port_flow(cx, i, ink, p->power, anim);
+            else
+                rectangle(cx - FLOW_RADIUS, FLOW_CENTER_Y, FLOW_RADIUS * 2 + 1, 1, 0x263847);
+        }
+        if (show_detail)
+            draw_port_detail(cx, p, loaded);
+    }
+    clip_right = LCD_WIDTH;
+    if (view_y + view_h > SCALE_TOP) {
+        draw_power_scale(s, PORT_C1, PORT_A1, SHARED_POWER_W);
+        draw_power_scale(s, PORT_C2, PORT_C2, SINGLE_POWER_W);
+        draw_power_scale(s, PORT_A2, PORT_A2, SINGLE_POWER_W);
     }
 }
 static void city_text(int x, int y, int width, const hs_weather_snapshot_t *w)
@@ -337,36 +513,43 @@ static void draw_clock(const station_snapshot_t *s, const struct tm *local, bool
 {
     char b[80];
     if (s->config.skin == 3)
-        rounded(2, 2, 280, 72, 8, 0x070c14, 12);
+        rounded(4, 4, LCD_WIDTH - 8, LCD_HEIGHT - 8, 14, 0x070c14, 12);
     if (valid)
         strftime(b, sizeof(b), "%H:%M", local);
     else
         strcpy(b, "--:--");
-    int clock_end = text(6, 2, b, FONT_CLOCK, WHITE);
+    int clock_end = text(16, 28, b, FONT_CLOCK, WHITE);
     if (valid) {
         snprintf(b, sizeof(b), "%02d", local->tm_sec);
-        text(clock_end + 3, 28, b, FONT_BODY, DIM);
+        text(clock_end + 6, 52, b, FONT_BODY, DIM);
         const char *week[] = {"日", "一", "二", "三", "四", "五", "六"};
         snprintf(b, sizeof(b), "%02d.%02d  周%s", local->tm_mon + 1, local->tm_mday,
                  week[local->tm_wday]);
     } else
         strcpy(b, "等待校时");
-    text(8, 58, b, FONT_SMALL, MUTED);
-    circle(142, 62, 1.7f, s->wifi_connected ? accent : 0x405666);
-    rectangle(156, 14, 1, 48, 0x243240);
+    text(18, 78, b, FONT_SMALL, MUTED);
+    int saved = clip_right;
+    clip_right = 236;
+    circle(18, 104, 2.4f, s->wifi_connected ? accent : 0x405666);
+    text(28, 98, s->wifi_connected && s->wifi_ssid[0] ? s->wifi_ssid : "等待配网", FONT_SMALL,
+         MUTED);
+    if (s->wifi_connected && s->ip[0])
+        text(28, 116, s->ip, FONT_SMALL, DIM);
+    clip_right = saved;
+    rectangle(248, 22, 1, 100, 0x243240);
     hs_weather_snapshot_t w = {0};
     hs_weather_get(&w);
     if (w.has_data) {
-        weather_icon(166, 8, w.forecast.weather_code, 24);
+        weather_icon(268, 24, w.forecast.weather_code, 36);
         if (w.stale || w.location_cached)
-            circle(188, 12, 1.5f, 0xf5c86b);
+            circle(302, 28, 2.2f, 0xf5c86b);
         snprintf(b, sizeof(b), "%.1f", w.forecast.temperature_c);
-        int end = text(198, 8, b, FONT_TEMP, WHITE);
-        text(end + 1, 22, "℃", FONT_BODY, accent);
-        city_text(198, 42, 80, &w);
-        text(198, 58, condition(w.forecast.weather_code), FONT_SMALL, MUTED);
+        int end = text(316, 28, b, FONT_TEMP, WHITE);
+        text(end + 2, 42, "℃", FONT_BODY, accent);
+        city_text(316, 78, 96, &w);
+        text(316, 104, condition(w.forecast.weather_code), FONT_SMALL, MUTED);
     } else
-        text(170, 28, s->wifi_connected ? "天气加载中" : "等待配网", FONT_BODY, DIM);
+        text(276, 58, s->wifi_connected ? "天气加载中" : "等待配网", FONT_BODY, DIM);
 }
 static void draw_weather(const station_snapshot_t *s, unsigned accent)
 {
@@ -374,25 +557,25 @@ static void draw_weather(const station_snapshot_t *s, unsigned accent)
     char b[72];
     bool loaded = hs_weather_get(&w) == ESP_OK && w.has_data;
     if (s->config.skin == 3)
-        rounded(2, 2, 280, 72, 8, 0x070c14, 12);
-    city_text(8, 4, 104, &w);
+        rounded(4, 4, LCD_WIDTH - 8, LCD_HEIGHT - 8, 14, 0x070c14, 12);
+    city_text(16, 16, 150, &w);
     if (loaded) {
         snprintf(b, sizeof(b), "%.1f", w.forecast.temperature_c);
-        int end = text(6, 16, b, FONT_TEMP, WHITE);
-        text(end + 1, 30, "℃", FONT_BODY, accent);
-        text(8, 50, condition(w.forecast.weather_code), FONT_SMALL, MUTED);
+        int end = text(16, 48, b, FONT_TEMP, WHITE);
+        text(end + 2, 62, "℃", FONT_BODY, accent);
+        text(16, 96, condition(w.forecast.weather_code), FONT_SMALL, MUTED);
         if (w.stale)
-            text(72, 50, "缓存", FONT_SMALL, 0xf5c86b);
+            text(96, 96, "缓存", FONT_SMALL, 0xf5c86b);
         if (w.forecast.humidity >= 0)
             snprintf(b, sizeof(b), "RH %d%%", w.forecast.humidity);
         else
             strcpy(b, "RH --");
-        text(8, 64, b, FONT_SMALL, DIM);
+        text(16, 116, b, FONT_SMALL, DIM);
         snprintf(b, sizeof(b), "%.0fkm/h", w.forecast.wind_kmh);
-        text(58, 64, b, FONT_SMALL, DIM);
+        text(96, 116, b, FONT_SMALL, DIM);
     } else {
-        text(8, 18, "--", FONT_TEMP, DIM);
-        text(8, 52,
+        text(16, 48, "--", FONT_TEMP, DIM);
+        text(16, 100,
              w.status == HS_WEATHER_WAIT_CLOCK ? "等待校时"
              : w.status == HS_WEATHER_LOCATING ? "正在定位"
              : s->wifi_connected               ? "等待天气"
@@ -401,44 +584,88 @@ static void draw_weather(const station_snapshot_t *s, unsigned accent)
     }
     const char *days[] = {"今天", "明天", "后天"};
     for (int i = 0; i < 3; i++) {
-        int center = 148 + i * 46;
+        int center = 250 + i * 68;
         if (i)
-            rectangle(center - 24, 14, 1, 48, 0x243240);
-        centered(center, 4, days[i], FONT_SMALL, i ? MUTED : accent);
+            rectangle(center - 34, 24, 1, 96, 0x243240);
+        centered(center, 16, days[i], FONT_SMALL, i ? MUTED : accent);
         if (loaded) {
             const hs_weather_day_t *d = &w.forecast.days[i];
-            weather_icon(center - 9, 16, d->weather_code, 16);
+            weather_icon(center - 14, 40, d->weather_code, 28);
             snprintf(b, sizeof(b), "%.0f", d->maximum_c);
-            centered(center, 42, b, FONT_BODY, WHITE);
+            centered(center, 84, b, FONT_BODY, WHITE);
             snprintf(b, sizeof(b), "%.0f", d->minimum_c);
-            centered(center, 58, b, FONT_SMALL, DIM);
+            centered(center, 110, b, FONT_SMALL, DIM);
         } else
-            centered(center, 36, "--", FONT_SMALL, DIM);
+            centered(center, 70, "--", FONT_SMALL, DIM);
     }
 }
-void station_render(uint16_t *buffer, const station_snapshot_t *s, int page, const struct tm *local,
-                    bool valid, unsigned anim)
+static void draw_log(const charge_log_view_t *v, unsigned accent)
 {
-    (void)anim;
+    const unsigned warn = 0xff806a;
+    if (!v || !v->sequence) {
+        centered(LCD_WIDTH / 2, 32, "充电日志", FONT_BODY, accent);
+        centered(LCD_WIDTH / 2, 63, v && v->unsaved ? "记录读取异常" : "暂无记录", FONT_BODY, WHITE);
+        centered(LCD_WIDTH / 2, 94, "高压接入与结束 / 温度预警 / 故障保护", FONT_SMALL, MUTED);
+        return;
+    }
+    unsigned tone = v->popup ? warn : accent;
+    rounded(5, 4, 418, 134, 12, v->popup ? 0x2c1920 : 0x102130, 15);
+    rounded(13, 11, 66, 21, 6, v->popup ? 0x803229 : 0x174952, 15);
+    centered(46, 15, v->popup ? "故障提醒" : "充电日志", FONT_BODY, WHITE);
+    text(89, 15, v->title, FONT_BODY, tone);
+    char mark[44];
+    if (v->popup)
+        snprintf(mark, sizeof(mark), "#%lu", (unsigned long)v->sequence);
+    else
+        snprintf(mark, sizeof(mark), "#%lu    %u / %u", (unsigned long)v->sequence,
+                 v->index + 1U, v->count);
+    text(410 - measure(mark, FONT_BODY), 15, mark, FONT_BODY, WHITE);
+    rectangle(16, 38, 396, 1, v->popup ? 0x69352c : 0x274459);
+    text(18, 46, "之前", FONT_BODY, MUTED);
+    text(62, 46, v->before, FONT_BODY, WHITE);
+    text(18, 66, "当时", FONT_BODY, tone);
+    text(62, 66, v->after, FONT_BODY, WHITE);
+    text(18, 88, v->detail, FONT_BODY, MUTED);
+    rectangle(16, 109, 396, 1, v->popup ? 0x69352c : 0x274459);
+    text(18, 117, v->stamp, FONT_SMALL, MUTED);
+    const char *tail = v->unsaved ? "存储异常 / 记录可能丢失" : v->raw;
+    text(409 - measure(tail, FONT_SMALL), 117, tail, FONT_SMALL, v->unsaved ? warn : MUTED);
+}
+
+void station_render(uint16_t *buffer, const station_snapshot_t *s, int page, const struct tm *local,
+                    bool valid, unsigned anim, int origin_y, int rows)
+{
     frame = buffer;
+    view_y = origin_y;
+    view_h = rows;
     clip_right = LCD_WIDTH;
     unsigned accent = s->config.skin == 2 ? 0xf5c86b : 0x68d8ce;
     background(s, page);
     if (s->ota_busy) {
-        text(10, 7, "固件升级中", FONT_BODY, accent);
+        text(24, 36, "固件升级中", FONT_BODY, accent);
         char b[20];
         snprintf(b, sizeof(b), "%u", s->ota_progress);
-        int end = text(10, 28, b, FONT_TEMP, WHITE);
-        text(end + 3, 37, "%", FONT_BODY, MUTED);
-        rounded(104, 35, 166, 5, 2, 0x213443, 15);
-        rounded(104, 35, s->ota_progress * 166 / 100, 5, 2, accent, 15);
+        int end = text(24, 72, b, FONT_TEMP, WHITE);
+        text(end + 4, 84, "%", FONT_BODY, MUTED);
+        rounded(160, 78, 240, 8, 4, 0x213443, 15);
+        rounded(160, 78, s->ota_progress * 240 / 100, 8, 4, accent, 15);
     } else if (page == PAGE_BOOT) {
-        centered(142, 15, "HOLO STATION", FONT_BODY, accent);
-        centered(142, 46, "IP天气 / 充电监测", FONT_SMALL, MUTED);
-    } else if (page == PAGE_CHARGE)
-        draw_charge(s, accent);
+        centered(LCD_WIDTH / 2, 48, "HOLO STATION", FONT_BODY, accent);
+        centered(LCD_WIDTH / 2, 88, "IP天气 / 充电监测", FONT_SMALL, MUTED);
+    } else if (page == PAGE_LOG)
+        draw_log(s->log_view, accent);
+    else if (page == PAGE_CHARGE)
+        draw_charge(s, anim);
     else if (page == PAGE_WEATHER)
         draw_weather(s, accent);
     else
         draw_clock(s, local, valid, accent);
+    if (s->config.tips && s->alert_mode && !(s->log_view && s->log_view->popup)) {
+        char line[24];
+        unsigned wash = s->alert_mode == 2 ? 0x102018 : 0x24180c;
+        rectangle(0, 0, LCD_WIDTH, LCD_HEIGHT, wash);
+        centered(LCD_WIDTH / 2, 46, s->alert_mode == 2 ? "已完成" : "请确认", FONT_BODY, WHITE);
+        snprintf(line, sizeof(line), "打开 %s", s->alert_source[0] ? s->alert_source : "CURSOR");
+        centered(LCD_WIDTH / 2, 82, line, FONT_SMALL, accent);
+    }
 }

@@ -29,6 +29,11 @@ typedef struct {
 /* On failure, out is unchanged. body need not have a NUL terminator. */
 bool hs_weather_parse(const char *body, size_t size,
                       hs_weather_forecast_t *out);
+/* sojson city forecast. On failure, out is unchanged. */
+bool hs_weather_parse_sojson(const char *body, size_t size, hs_weather_forecast_t *out);
+/* weather.com.cn weixinfc + sk_2d bodies, including the leading "var name=". */
+bool hs_weather_parse_cn(const char *forecast, size_t forecast_size, const char *observe,
+                         size_t observe_size, hs_weather_forecast_t *out);
 const char *hs_weather_condition(int code);
 bool hs_weather_timezone_valid(const char *zone);
 bool hs_weather_coordinates_valid(int32_t latitude_e6, int32_t longitude_e6);

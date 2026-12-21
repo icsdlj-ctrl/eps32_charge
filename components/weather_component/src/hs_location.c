@@ -73,6 +73,44 @@ done:
     cJSON_Delete(root);
     return ok;
 }
+bool hs_ip_parse(const char *body, size_t size, hs_location_t *out)
+{
+    if (!body || !out || size < 2 || size > 4096 || !bounded_json(body, size))
+        return false;
+    const char *end = NULL;
+    cJSON *root = cJSON_ParseWithLengthOpts(body, size, &end, false);
+    if (!root)
+        return false;
+    while (end < body + size && (*end == ' ' || *end == '\r' || *end == '\n' || *end == '\t'))
+        end++;
+    bool ok = false;
+    hs_location_t result = {0};
+    const cJSON *status = cJSON_GetObjectItemCaseSensitive(root, "status"),
+                *city = cJSON_GetObjectItemCaseSensitive(root, "city"),
+                *lat = cJSON_GetObjectItemCaseSensitive(root, "lat"),
+                *lon = cJSON_GetObjectItemCaseSensitive(root, "lon"),
+                *tz = cJSON_GetObjectItemCaseSensitive(root, "timezone");
+    if (end != body + size || !cJSON_IsString(status) || strcmp(status->valuestring, "success") ||
+        !cJSON_IsString(city) || !cJSON_IsString(tz) || !cJSON_IsNumber(lat) || !cJSON_IsNumber(lon) ||
+        !isfinite(lat->valuedouble) || !isfinite(lon->valuedouble) || lat->valuedouble < -90 ||
+        lat->valuedouble > 90 || lon->valuedouble < -180 || lon->valuedouble > 180 ||
+        !city->valuestring[0] || strlen(city->valuestring) >= sizeof(result.city) ||
+        strlen(tz->valuestring) >= sizeof(result.timezone) ||
+        !hs_weather_timezone_valid(tz->valuestring))
+        goto done;
+    for (const unsigned char *p = (const unsigned char *)city->valuestring; *p; p++)
+        if (*p < 32 || *p == 127)
+            goto done;
+    result.latitude_e6 = (int32_t)llround(lat->valuedouble * 1000000);
+    result.longitude_e6 = (int32_t)llround(lon->valuedouble * 1000000);
+    memcpy(result.city, city->valuestring, strlen(city->valuestring) + 1);
+    memcpy(result.timezone, tz->valuestring, strlen(tz->valuestring) + 1);
+    *out = result;
+    ok = true;
+done:
+    cJSON_Delete(root);
+    return ok;
+}
 bool hs_geocode_parse(const char *body, size_t size, hs_location_t *out)
 {
     if (!body || !out || size < 2 || size > HS_WEATHER_JSON_LIMIT || !bounded_json(body, size))
