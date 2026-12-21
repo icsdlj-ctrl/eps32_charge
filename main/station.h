@@ -6,7 +6,7 @@
 #include "esp_err.h"
 #include "status_stream.h"
 
-#define STATION_VERSION "1.1.7-charge.48"
+#define STATION_VERSION "1.1.7-charge.49"
 #define LCD_WIDTH 428
 #define LCD_HEIGHT 142
 // 保留 JPEG 4:2:0 的一行 MCU，剩余内存留给 TLS 和实时状态读取。
@@ -150,6 +150,7 @@ size_t station_json(char *out, size_t size);
 bool station_write_fields(status_stream_t *out, const station_snapshot_t *s, bool extended);
 bool station_night_window(unsigned now, unsigned start, unsigned stop);
 esp_err_t station_start_power(void);
+void station_display_hold_dark(void);
 esp_err_t station_start_display(void);
 bool station_copy_frame(uint8_t *buffer, size_t offset, size_t size);
 bool station_stream_frame(bool (*write)(const uint8_t *data, size_t size, void *ctx), void *ctx);

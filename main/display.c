@@ -348,6 +348,7 @@ static void animate_charge(const station_snapshot_t *s, int64_t frame_start_us)
 static void display_task(void *arg)
 {
     (void)arg;
+    bool panel_on = false;
     unsigned last_brightness = UINT32_MAX;
     uint32_t ticks = 0;
     boot_anim_progress(true, false);
@@ -364,11 +365,6 @@ static void display_task(void *arg)
             station_night_window(local.tm_hour * 100 + local.tm_min, s.config.night_start,
                                  s.config.night_stop))
             brightness = s.config.night_brightness;
-        if (brightness != last_brightness) {
-            ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0, brightness * 8191 / 100);
-            ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0);
-            last_brightness = brightness;
-        }
         if (boot_anim_requested()) {
             boot_frame = 0;
             boot_ok = true;
@@ -409,6 +405,21 @@ static void display_task(void *arg)
                 e = send_rows(y, rows);
             }
         }
+        // Each stripe has completed DMA. Never expose uninitialized panel RAM.
+        if (e == ESP_OK && !panel_on) {
+            e = lcd_cmd(0x29, NULL, 0);
+            if (e == ESP_OK) {
+                vTaskDelay(pdMS_TO_TICKS(40));
+                panel_on = true;
+            }
+        }
+        if (e == ESP_OK && brightness != last_brightness) {
+            e = ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0, brightness * 8191 / 100);
+            if (e == ESP_OK)
+                e = ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0);
+            if (e == ESP_OK)
+                last_brightness = brightness;
+        }
         if (e != ESP_OK)
             ESP_LOGW("LCD", "draw error %s", esp_err_to_name(e));
         xSemaphoreGive(drawing);
@@ -433,6 +444,16 @@ static void display_task(void *arg)
             vTaskDelay(pdMS_TO_TICKS(DISPLAY_REFRESH_MS));
     }
 }
+void station_display_hold_dark(void)
+{
+    // Keep the LCD in reset and the backlight off during storage and USB startup.
+    gpio_set_level(LCD_BACKLIGHT, 0);
+    gpio_set_level(LCD_RST, 0);
+    gpio_config_t pins = {.pin_bit_mask = (1ULL << LCD_BACKLIGHT) | (1ULL << LCD_RST),
+                          .mode = GPIO_MODE_OUTPUT};
+    ESP_ERROR_CHECK(gpio_config(&pins));
+}
+
 esp_err_t station_start_display(void)
 {
     stripe = heap_caps_malloc(LCD_WIDTH * LCD_BAND * 2, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
@@ -461,12 +482,6 @@ esp_err_t station_start_display(void)
     e = esp_lcd_new_panel_io_spi((esp_lcd_spi_bus_handle_t)SPI2_HOST, &ioc, &lcd_io);
     if (e != ESP_OK)
         return e;
-    gpio_config_t reset = {.pin_bit_mask = 1ULL << LCD_RST, .mode = GPIO_MODE_OUTPUT};
-    e = gpio_config(&reset);
-    if (e != ESP_OK)
-        return e;
-    gpio_set_level(LCD_RST, 1);
-    vTaskDelay(pdMS_TO_TICKS(20));
     gpio_set_level(LCD_RST, 0);
     vTaskDelay(pdMS_TO_TICKS(20));
     gpio_set_level(LCD_RST, 1);
@@ -528,10 +543,6 @@ esp_err_t station_start_display(void)
     if (e != ESP_OK)
         return e;
     vTaskDelay(pdMS_TO_TICKS(120));
-    e = lcd_cmd(0x29, NULL, 0);
-    if (e != ESP_OK)
-        return e;
-    vTaskDelay(pdMS_TO_TICKS(20));
     ledc_timer_config_t timer = {.speed_mode = LEDC_LOW_SPEED_MODE,
                                  .timer_num = LEDC_TIMER_1,
                                  .duty_resolution = LEDC_TIMER_13_BIT,

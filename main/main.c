@@ -13,6 +13,7 @@
 
 void app_main(void)
 {
+    station_display_hold_dark();
     ESP_LOGI("MAIN", "Holo weather station %s", STATION_VERSION);
     esp_err_t err = nvs_flash_init();
     if (err == ESP_ERR_NVS_NO_FREE_PAGES) {
