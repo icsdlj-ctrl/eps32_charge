@@ -1164,9 +1164,6 @@ namespace HoloStation
             card.Child = content;
             stack.Children.Add(card);
             var historyRow = new DockPanel { Margin = new Thickness(0, 14, 0, 4) };
-            var toLcd = Pill("在液晶上查看", false, delegate { Page(4); });
-            DockPanel.SetDock(toLcd, Dock.Right);
-            historyRow.Children.Add(toLcd);
             var saveLog = Pill("保存当前读数", false, delegate {
                 Run(delegate { link.WriteJson(new { saveChargeLog = true }); });
             });
